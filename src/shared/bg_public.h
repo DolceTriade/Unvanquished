@@ -518,7 +518,7 @@ enum persEnum_t
   PERS_SPENTBUDGET,
   PERS_MARKEDBUDGET,
   PERS_TOTALBUDGET,
-  PERS_SPAWN_LOCATION  // preferred spawn location for the current team
+  PERS_SPAWN_LOCATION  // preferred spawn buildable entity number
   // netcode has space for 2 more. TODO: extend
 };
 

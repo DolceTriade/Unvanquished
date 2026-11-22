@@ -283,10 +283,9 @@ static gentity_t *G_SelectSpawnBuildable( vec3_t preference, buildable_t buildab
 	return candidates[ skip ].ent;
 }
 
-void G_GetSpawnPreferenceOrigin( const gclient_t *client, vec3_t preference )
+void G_GetSpawnPreferenceOrigin( gclient_t *client, vec3_t preference )
 {
 	gentity_t *location;
-	int locationIndex;
 
 	if ( !client )
 	{
@@ -294,14 +293,16 @@ void G_GetSpawnPreferenceOrigin( const gclient_t *client, vec3_t preference )
 		return;
 	}
 
-	locationIndex = G_IsPlayableTeam( client->pers.team ) ? client->pers.spawnLocation : 0;
-
-	location = G_FindLocationEntity( locationIndex );
-	if ( location )
+	location = client->pers.spawnLocation >= 0 && client->pers.spawnLocation < level.num_entities
+		? &g_entities[ client->pers.spawnLocation ] : nullptr;
+	if ( location && location->inuse && location->s.eType == entityType_t::ET_BUILDABLE &&
+	     ( location->s.modelindex == BA_A_SPAWN || location->s.modelindex == BA_H_SPAWN ) &&
+	     G_Team( location ) == client->pers.team )
 	{
-		VectorCopy( location->r.currentOrigin, preference );
+		VectorCopy( location->s.origin, preference );
 		return;
 	}
+	client->pers.spawnLocation = 0;
 
 	VectorCopy( client->pers.lastDeathLocation, preference );
 }
@@ -1455,7 +1456,6 @@ void ClientBegin( int clientNum )
 
 	// locate ent at a spawn point
 	ClientSpawn( ent, nullptr, nullptr, nullptr );
-	G_SendSpawnLocations( clientNum );
 
 	ResendPossiblyWrongConfigstrings( clientNum );
 

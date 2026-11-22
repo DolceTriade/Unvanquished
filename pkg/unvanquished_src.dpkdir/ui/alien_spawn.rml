@@ -48,7 +48,6 @@
 
 	<p><translate>Dretches are a stealthy attack form, and grangers are the alien construction form.</translate></p>
 
-	<button class="teamselect" onclick='Events.pushcmd("show spawn_location")'><translate>Spawn locations</translate></button>
 
 	<button class="teamselect" onclick='Events.pushcmd("hide alien_spawn; show ingame_teamselect")'><translate>Back to team selection</translate></button>
 </body>

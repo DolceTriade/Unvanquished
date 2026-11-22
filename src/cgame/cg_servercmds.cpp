@@ -102,11 +102,6 @@ static void CG_PrintBPMessage_f()
 	cg.bpMessage = CG_Argv( 1 );
 }
 
-static void CG_ParseSpawnLocations()
-{
-	cg.spawnLocationMask = strtoull( CG_Argv( 1 ), nullptr, 16 );
-}
-
 static void CG_MarkOverloadMenuDirty()
 {
 	rocketInfo.overloadMenuDirty = true;
@@ -676,11 +671,6 @@ static void CG_Menu( int menuType, int arg )
 		case MN_H_ARMOURY:
 			menu = ROCKETMENU_ARMOURYBUY;
 			break;
-
-		case MN_H_SPAWNLOC:
-			menu = ROCKETMENU_SPAWNLOC;
-			break;
-
 		case MN_H_UNKNOWNITEM:
 			shortMsg = "Unknown item";
 			break;
@@ -1595,7 +1585,6 @@ static const consoleCommand_t svcommands[] =
 	{ "scores",           CG_ParseScores          },
 	{ "serverclosemenus", CG_ServerCloseMenus_f   },
 	{ "servermenu",       CG_ServerMenu_f         },
-	{ "spawnlocs",        CG_ParseSpawnLocations  },
 	{ "tinfo",            CG_ParseTeamInfo        },
 	{ "vcommand",         CG_VCommand             },
 	{ "voice",            CG_ParseVoice           }

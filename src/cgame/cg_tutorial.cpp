@@ -366,6 +366,12 @@ static void CG_UsableEntityText( std::string& text )
 			text += '\n';
 			break;
 
+		case BA_H_SPAWN:
+		case BA_A_SPAWN:
+			text += va( _( "Press %s to set or unset as preferred spawn." ), CG_KeyNameForCommand( "+activate" ) );
+			text += '\n';
+			break;
+
 		case NON_BUILDABLE_USABLE_ENTITY:
 			text += va( _( "Press %s to use this." ), CG_KeyNameForCommand( "+activate" ) );
 			text += '\n';

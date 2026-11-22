@@ -788,6 +788,7 @@ static void CG_RegisterGraphics()
 	cgs.media.outlineShader = trap_R_RegisterShader("gfx/outline", RSF_DEFAULT);
 
 	cgs.media.connectionShader = trap_R_RegisterShader("gfx/feedback/net", RSF_DEFAULT );
+	cgs.media.preferredSpawnShader = trap_R_RegisterShader("gfx/feedback/beacons/arrow", RSF_DEFAULT );
 
 	cgs.media.creepShader = trap_R_RegisterShader("gfx/buildables/creep/creep", RSF_DEFAULT );
 

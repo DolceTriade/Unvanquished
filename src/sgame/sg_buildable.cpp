@@ -393,25 +393,19 @@ static void HArmoury_Use( gentity_t *self, gentity_t*, gentity_t *activator )
 	G_TriggerMenu( activator->client->ps.clientNum, MN_H_ARMOURY );
 }
 
-static void HSpawn_Use( gentity_t *self, gentity_t*, gentity_t *activator )
+static void Spawn_Use( gentity_t *self, gentity_t*, gentity_t *activator )
 {
-	if ( !self->spawned )
+	if ( !self->spawned || !self->powered || Entities::IsDead( self ) || !activator || !activator->client )
 	{
 		return;
 	}
-
-	if ( activator->client->pers.team != TEAM_HUMANS )
+	if ( activator->client->pers.team != self->buildableTeam )
 	{
 		return;
 	}
-
-	if ( !self->powered || Entities::IsDead(self) )
-	{
-		G_TriggerMenu( activator->num(), MN_H_NOTPOWERED );
-		return;
-	}
-
-	G_TriggerMenu( activator->client->ps.clientNum, MN_H_SPAWNLOC );
+	int preferredSpawn = activator->client->pers.spawnLocation == self->s.number ? 0 : self->s.number;
+	activator->client->pers.spawnLocation = preferredSpawn;
+	activator->client->ps.persistant[ PERS_SPAWN_LOCATION ] = preferredSpawn;
 }
 
 static void MainStructure_Use( gentity_t *self, gentity_t*, gentity_t *activator )
@@ -1838,6 +1832,8 @@ static gentity_t *SpawnBuildable( gentity_t *builder, buildable_t buildable, con
 	switch ( buildable )
 	{
 		case BA_A_SPAWN:
+			built->use = Spawn_Use;
+			built->s.eFlags |= EF_USABLE;
 			break;
 
 		case BA_A_BARRICADE:
@@ -1875,7 +1871,7 @@ static gentity_t *SpawnBuildable( gentity_t *builder, buildable_t buildable, con
 			break;
 
 		case BA_H_SPAWN:
-			built->use = HSpawn_Use;
+			built->use = Spawn_Use;
 			built->s.eFlags |= EF_USABLE;
 			break;
 

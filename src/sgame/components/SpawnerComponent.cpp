@@ -30,11 +30,9 @@ void SpawnerComponent::HandleDie(gentity_t* /*killer*/, meansOfDeath_t /*meansOf
 		G_BroadcastEvent(EV_NO_SPAWNS, 0, team);
 	}
 
-	G_UpdateSpawnLocationMask( static_cast<team_t>( team ) );
 }
 
 void SpawnerComponent::HandleFinishConstruction() {
-	G_UpdateSpawnLocationMask( static_cast<team_t>( GetTeamComponent().Team() ) );
 }
 
 void SpawnerComponent::Think(int timeDelta) {

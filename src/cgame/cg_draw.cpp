@@ -342,6 +342,44 @@ static void CG_DrawBeacon( cbeacon_t *b )
 	trap_R_ClearColor();
 }
 
+static void CG_DrawPreferredSpawn()
+{
+	int entityNum = cg.predictedPlayerState.persistant[ PERS_SPAWN_LOCATION ];
+
+	if ( entityNum <= 0 || entityNum >= MAX_GENTITIES )
+	{
+		return;
+	}
+	centity_t *cent = &cg_entities[ entityNum ];
+
+	if ( !cent->currentValid || cent->currentState.eType != entityType_t::ET_BUILDABLE ||
+	     ( cent->currentState.modelindex != BA_A_SPAWN &&
+	       cent->currentState.modelindex != BA_H_SPAWN ) )
+	{
+		return;
+	}
+
+	vec3_t origin;
+	vec2_t pos;
+
+	float offset = cent->currentState.modelindex == BA_A_SPAWN ? 24.0f : 12.0f;
+	VectorMA( cent->lerpOrigin, offset, cent->currentState.origin2, origin );
+
+	if ( !CG_WorldToScreen( origin, &pos[ 0 ], &pos[ 1 ] ) )
+	{
+		return;
+	}
+
+	pos[ 0 ] *= cgs.windowConfig.vidWidth / 640.0f;
+	pos[ 1 ] *= cgs.windowConfig.vidHeight / 480.0f;
+
+	constexpr float size = 48.0f;
+	trap_R_SetColor( Color::Yellow );
+	trap_R_DrawStretchPic( pos[ 0 ] - size / 2, pos[ 1 ] - size / 2, size, size, 0, 0, 1, 1,
+	                       cgs.media.preferredSpawnShader );
+	trap_R_ClearColor();
+}
+
 //==================================================================================
 
 /*
@@ -372,6 +410,7 @@ static void CG_Draw2D()
 
 	// get an up-to-date list of beacons
 	CG_RunBeacons();
+	CG_DrawPreferredSpawn();
 
 	// draw beacons on HUD
 	for( i = 0; i < cg.beaconCount; i++ )
