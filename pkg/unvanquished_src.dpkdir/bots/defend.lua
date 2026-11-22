@@ -1,7 +1,6 @@
 local constants = require("bots/consts.lua")
 local STATUS_FAILURE = constants.STATUS_FAILURE
 local STATUS_SUCCESS = constants.STATUS_SUCCESS
-local STATUS_RUNNING = constants.STATUS_RUNNING
 local PMF_QUEUED = constants.PMF_QUEUED
 
 local cache = require("bots/cache.lua")
@@ -25,6 +24,7 @@ local TASKS = task_runtime.new_runtime()
 local STATE = behavior_state.new_behavior("defend", {
     equip_retry_at = {},
 }, { "equip_retry_at" })
+local SUPPLY = require("bots/resupply.lua").new(STATE.equip_retry_at)
 
 local function equip_and_buy_overload_for_bot(number, level, client, ctx)
     return common.equip_and_buy_overload(client, ctx, STATE.equip_retry_at, number, level.time)
@@ -128,47 +128,6 @@ local function maybe_reload(team, client, weapon_attr, enemy_visible, level, min
     end
 
     return ctx:reload()
-end
-
-local function maybe_return_for_ammo(team, number, client, weapon_attr, level, mind, ctx)
-    if not is_human(team) then
-        return STATUS_FAILURE
-    end
-    local target = common.human_resupply_target(level, mind, client, weapon_attr)
-    if not target or (target == "arm" and not common.can_attempt_purchase(client)) then
-        return STATUS_FAILURE
-    end
-    local building = mind:closestBuilding(target)
-    if not building then
-        return STATUS_FAILURE
-    end
-    if building.distance and building.distance <= 100 then
-        if target == "arm" then
-            return equip_and_buy_overload_for_bot(number, level, client, ctx)
-        end
-        local status = ctx:heal()
-        return status ~= STATUS_FAILURE and status or STATUS_RUNNING
-    end
-    return ctx:moveTo(target)
-end
-
-local function maybe_equip(team, number, client, enemy_visible, level, mind, ctx)
-    if not is_human(team)
-        or enemy_visible
-        or elapsed_since(level.time, mind.enemyLastSeen) <= 1000 then
-        return STATUS_FAILURE
-    end
-
-    local armoury = mind:closestBuilding("arm")
-    if not armoury or not armoury.distance or armoury.distance >= 500 then
-        return STATUS_FAILURE
-    end
-
-    if armoury.distance > 100 then
-        return ctx:moveTo("arm")
-    end
-
-    return equip_and_buy_overload_for_bot(number, level, client, ctx)
 end
 
 local function maybe_fight_human(team, client, enemy_visible, attack_active, mind, ctx)
@@ -347,23 +306,7 @@ local function human_should_reload(team, client, weapon_attr, enemy_visible, lev
         and (client.ammo or 0) / weapon_attr.ammo < 0.4
 end
 
-local function human_should_equip(number, team, enemy_visible, level, mind)
-    if not is_human(team)
-        or enemy_visible
-        or elapsed_since(level.time, mind.enemyLastSeen) <= 1000 then
-        return false
-    end
-
-    local retry_at = STATE.equip_retry_at[number]
-    if retry_at and retry_at > level.time then
-        return false
-    end
-
-    local armoury = mind:closestBuilding("arm")
-    return armoury ~= nil and armoury.distance ~= nil and armoury.distance < 500
-end
-
-local function human_support_needed(number, team, client, weapon_attr, enemy_visible, level, mind)
+local function human_support_needed(team, client, weapon_attr, enemy_visible, level, mind)
     if human_should_heal(team, client) then
         return true
     end
@@ -376,11 +319,7 @@ local function human_support_needed(number, team, client, weapon_attr, enemy_vis
         return true
     end
 
-    if human_should_reload(team, client, weapon_attr, enemy_visible, level, mind) then
-        return true
-    end
-
-    return human_should_equip(number, team, enemy_visible, level, mind)
+    return human_should_reload(team, client, weapon_attr, enemy_visible, level, mind)
 end
 
 local COMBAT_TASK = {
@@ -442,8 +381,7 @@ local REPAIR_HEAL_TASK = {
             return status
         end
 
-        status = maybe_return_for_ammo(state.team, state.number, state.client, state.weapon_attr,
-            state.level, state.mind, ctx)
+        status = SUPPLY.resupply(state, ctx)
         if status ~= STATUS_FAILURE then
             return status
         end
@@ -451,15 +389,6 @@ local REPAIR_HEAL_TASK = {
         status = maybe_reload(state.team, state.client, state.weapon_attr, state.enemy_visible,
             state.level, state.mind, ctx)
         if status ~= STATUS_FAILURE then
-            return status
-        end
-
-        if human_should_equip(state.number, state.team, state.enemy_visible, state.level, state.mind) then
-            status = maybe_equip(
-                state.team, state.number, state.client, state.enemy_visible, state.level, state.mind, ctx)
-            if status == STATUS_FAILURE then
-                return STATUS_FAILURE
-            end
             return status
         end
 
@@ -485,7 +414,7 @@ local function select_task(state)
         if alien_support_needed(state.client, state.mind) then
             return REPAIR_HEAL_TASK
         end
-    elseif human_support_needed(state.number, state.team, state.client, state.weapon_attr,
+    elseif human_support_needed(state.team, state.client, state.weapon_attr,
         state.enemy_visible, state.level, state.mind) then
         return REPAIR_HEAL_TASK
     end
@@ -498,6 +427,7 @@ return function(self, ctx)
     cache.refresh()
 
     if should_spawn(self, PMF_QUEUED) then
+        SUPPLY.reset(self.number)
         return common.spawn_as_team_default(self.team, ctx, "level0", "rifle")
     end
 
@@ -532,24 +462,13 @@ return function(self, ctx)
         return status
     end
 
-    local task = TASKS.current(self.number)
-    if task then
-        status = TASKS.maybe_preempt(state, ctx, select_task)
-        if status ~= STATUS_FAILURE then
-            return status
-        end
-
-        task = TASKS.current(self.number)
-        if task then
-            status = TASKS.run(task, state, ctx)
-            if status ~= STATUS_FAILURE then
-                return status
-            end
-        end
+    local supply_status = SUPPLY.tick(state, ctx)
+    if supply_status ~= STATUS_FAILURE then
+        TASKS.clear(state.number)
+        return supply_status
     end
 
-    task = TASKS.start(self.number, select_task(state))
-    status = TASKS.run(task, state, ctx)
+    status = TASKS.tick(state, ctx, select_task)
     if status ~= STATUS_FAILURE then
         return status
     end

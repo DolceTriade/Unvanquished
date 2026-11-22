@@ -1,5 +1,3 @@
-local wf = sgame.workflow
-
 local M = {
     state = {
         updated_at = -1,
@@ -125,15 +123,6 @@ function M.buildable_unlocked(team, name)
     return buildable_unlocked(normalize_team_name(team), name)
 end
 
-local function count_buildable(team_name, name)
-    local team = M.state.teams[team_name]
-    if not team then
-        return 0
-    end
-
-    return team.buildables[name] or 0
-end
-
 local function count_weapon(team_name, weapon_name, exclude_entity_num)
     local team = M.state.teams[team_name]
     if not team then
@@ -148,40 +137,56 @@ local function count_weapon(team_name, weapon_name, exclude_entity_num)
     return count
 end
 
-local function snapshot_counts()
-    local aliens = new_team_snapshot("aliens")
-    local humans = new_team_snapshot("humans")
+local snapshot_time
+local bot_rosters
 
-    for _, ent in pairs(sgame.entity) do
-        local team_name = normalize_team_name(ent.team)
-        local client = ent.client
-        if client and team_name then
-            local team = team_name == "aliens" and aliens or humans
-            local entity_info = {
+local function refresh_snapshot()
+    local level = sgame.level
+    if snapshot_time == level.time then
+        return
+    end
+
+    local snapshots = { aliens = new_team_snapshot("aliens"), humans = new_team_snapshot("humans") }
+    local rosters = { aliens = {}, humans = {} }
+    local entities = sgame.entity
+
+    for number = 0, level.max_clients - 1 do
+        local ent = entities[number]
+        local client = ent and ent.client
+        local team_name = client and normalize_team_name(ent.team)
+        if team_name then
+            local team = snapshots[team_name]
+            local info = {
                 ref = entity_ref(ent),
                 weapon = client.weapon,
                 class = client.class,
                 is_bot = ent.bot ~= nil,
             }
-            team.entities[ent.number] = entity_info
-            increment(team.weapons, entity_info.weapon)
-            increment(team.classes, entity_info.class)
-        end
-
-        local buildable = ent.buildable
-        if buildable then
-            local buildable_team = normalize_team_name(buildable.team)
-            if buildable_team then
-                local team = buildable_team == "aliens" and aliens or humans
-                increment(team.buildables, buildable.name)
+            team.entities[number] = info
+            increment(team.weapons, info.weapon)
+            increment(team.classes, info.class)
+            if info.is_bot then
+                local roster = rosters[team_name]
+                roster[#roster + 1] = number
             end
         end
     end
 
-    -- TODO: This only counts active buildables visible through sgame.entity.
-    -- It does not include ghost buildables like the BT helper does.
-    M.state.teams.aliens = aliens
-    M.state.teams.humans = humans
+    local buildables = entities.buildable_counts()
+    snapshots.aliens.buildables = buildables.aliens
+    snapshots.humans.buildables = buildables.humans
+    bot_rosters = rosters
+    M.state.teams = snapshots
+    snapshot_time = level.time
+end
+
+local function count_buildable(team_name, name)
+    local team = M.state.teams[team_name]
+    if not team then
+        return 0
+    end
+
+    return team.buildables[name] or 0
 end
 
 local function refresh_cvars()
@@ -195,7 +200,6 @@ end
 function M.refresh()
     if M.state.updated_at < 0
         or sgame.level.time - M.state.updated_at >= REFRESH_INTERVAL then
-        snapshot_counts()
         refresh_cvars()
         M.state.updated_at = sgame.level.time
     end
@@ -203,49 +207,45 @@ function M.refresh()
     return M.state
 end
 
-local bot_roster_time
-local bot_rosters
 local empty_roster = {}
 
 -- Rosters are shared for the current server frame. Callers must not mutate them.
 function M.team_bot_numbers(team)
-    local team_name = normalize_team_name(team)
-    if not team_name then
-        return empty_roster
-    end
-
-    local level = sgame.level
-    local now = level.time
-    if bot_roster_time ~= now then
-        local rosters = { aliens = {}, humans = {} }
-        local entities = sgame.entity
-        for number = 0, level.max_clients - 1 do
-            local entity = entities[number]
-            if entity and entity.client and entity.bot then
-                local entity_team = normalize_team_name(entity.team)
-                if entity_team then
-                    local roster = rosters[entity_team]
-                    roster[#roster + 1] = number
-                end
-            end
-        end
-        bot_rosters = rosters
-        bot_roster_time = now
-    end
-
-    return bot_rosters[team_name]
+    refresh_snapshot()
+    return bot_rosters[normalize_team_name(team)] or empty_roster
 end
 
 function M.team(team)
-    local team_name = normalize_team_name(team)
-    if not team_name then
-        return nil
-    end
+    refresh_snapshot()
+    return M.state.teams[normalize_team_name(team)]
+end
 
-    return M.state.teams[team_name]
+function M.main_buildable_name(team)
+    local team_name = normalize_team_name(team)
+    if team_name == "humans" then
+        return "reactor"
+    elseif team_name == "aliens" then
+        return "overmind"
+    end
+end
+
+function M.has_usable_building(team, mind, name)
+    local target = name and mind and mind:closestBuilding(name)
+    local entity = target and target.entity
+    local buildable = entity and entity.buildable
+    -- Bot perception ignores unfinished friendly structures. Recheck power
+    -- and health in case it still references a structure lost this tick.
+    return buildable ~= nil and buildable.name == name
+        and normalize_team_name(buildable.team) == normalize_team_name(team)
+        and buildable.powered and buildable.health > 0
+end
+
+function M.main_buildable_up(team, mind)
+    return M.has_usable_building(team, mind, M.main_buildable_name(team))
 end
 
 function M.has_teammate_weapon(team, weapon_name, exclude_entity_num)
+    refresh_snapshot()
     return count_weapon(normalize_team_name(team), weapon_name, exclude_entity_num) > 0
 end
 
@@ -305,6 +305,7 @@ function M.default_behavior(team)
 end
 
 function M.chosen_buildable(team)
+    refresh_snapshot()
     local team_name = normalize_team_name(team)
     if team_name == "humans" then
         if count_buildable("humans", "reactor") == 0 then
@@ -358,14 +359,5 @@ end
 function M.resolve_entity(ref)
     return resolve_entity(ref)
 end
-
-snapshot_counts()
-
-wf.run(function()
-    while true do
-        snapshot_counts()
-        wf.wait_ms(2000)
-    end
-end)
 
 return M

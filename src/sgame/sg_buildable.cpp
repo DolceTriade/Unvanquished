@@ -436,10 +436,11 @@ void G_UpdateBuildablePowerStates()
 {
 	for (team_t team = TEAM_NONE; (team = G_IterateTeams(team)); ) {
 		gentity_t* mainBuildable = G_MainBuildable( team );
-		if ( mainBuildable && mainBuildable->blightUntil <= level.time &&
-		     HasComponents<BuildableComponent>( *mainBuildable->entity ) )
+		if ( mainBuildable && HasComponents<BuildableComponent>( *mainBuildable->entity ) )
 		{
-			mainBuildable->entity->Get<BuildableComponent>()->SetPowerState( true );
+			BuildableComponent& component = *mainBuildable->entity->Get<BuildableComponent>();
+			component.SetPowerState( component.GetState() == BuildableComponent::CONSTRUCTED &&
+			                         mainBuildable->blightUntil <= level.time );
 		}
 
 		gentity_t* activeMainBuildable = G_ActiveMainBuildable(team);

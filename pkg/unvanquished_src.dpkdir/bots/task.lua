@@ -11,8 +11,8 @@ local function copy_task(task)
     return instance
 end
 
-function M.new_runtime()
-    local tasks = {}
+function M.new_runtime(tasks)
+    tasks = tasks or {}
 
     local runtime = {}
 
@@ -70,6 +70,27 @@ function M.new_runtime()
         previous_task.preempt_retry_at = state.level.time + (previous_task.preempt_cooldown_ms or 1000)
         tasks[state.number] = previous_task
         return STATUS_FAILURE
+    end
+
+    function runtime.tick(state, ctx, select_task)
+        local number = state.number
+        if runtime.current(number) then
+            local status = runtime.maybe_preempt(state, ctx, select_task)
+            if status ~= STATUS_FAILURE then
+                return status
+            end
+
+            local task = runtime.current(number)
+            if task then
+                status = runtime.run(task, state, ctx)
+                if status ~= STATUS_FAILURE then
+                    return status
+                end
+            end
+        end
+
+        local task = runtime.start(number, select_task(state))
+        return runtime.run(task, state, ctx)
     end
 
     return runtime

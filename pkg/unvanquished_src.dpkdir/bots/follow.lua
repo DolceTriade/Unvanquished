@@ -1,7 +1,6 @@
 local constants = require("bots/consts.lua")
 local STATUS_FAILURE = constants.STATUS_FAILURE
 local STATUS_SUCCESS = constants.STATUS_SUCCESS
-local STATUS_RUNNING = constants.STATUS_RUNNING
 local PMF_QUEUED = constants.PMF_QUEUED
 
 local common = require("bots/common.lua")
@@ -20,6 +19,7 @@ local try_evolve_targets = common.try_evolve_targets
 local ALIEN_EVOLVE_TARGETS = common.ALIEN_EVOLVE_TARGETS
 local TASKS = task_runtime.new_runtime()
 local STATE = behavior_state.new_behavior("follow", { equip_retry_at = {} }, { "equip_retry_at" })
+local SUPPLY = require("bots/resupply.lua").new(STATE.equip_retry_at)
 local FOLLOW_FAILURE_TIMEOUT = 10000
 local COMBAT_RETRY_DELAY = 1000
 
@@ -40,19 +40,6 @@ end
 
 local function maybe_use_medkit(team, client, ctx)
     return use_medkit_if_low(team, client, ctx, 50)
-end
-
-local function maybe_equip(team, number, client, mind, ctx)
-    if not is_human(team) then
-        return STATUS_FAILURE
-    end
-
-    local armoury = mind:closestBuilding("arm")
-    if not armoury or not armoury.distance or armoury.distance >= 500 then
-        return STATUS_FAILURE
-    end
-
-    return common.equip_and_buy_overload(client, ctx, STATE.equip_retry_at, number, sgame.level.time)
 end
 
 local function maybe_evolve(self, team, client, enemy_visible, ctx)
@@ -137,11 +124,6 @@ local ESCORT_TASK = {
                 return status
             end
 
-            status = maybe_equip(state.team, state.number, state.client, state.mind, ctx)
-            if status == STATUS_RUNNING then
-                return status
-            end
-
             status = maybe_heal(state, ctx)
             if status ~= STATUS_FAILURE then
                 return status
@@ -191,6 +173,7 @@ end
 return function(self, ctx)
     behavior_state.announce_first_execution("follow", self.number, ctx)
     if should_spawn(self, PMF_QUEUED) then
+        SUPPLY.reset(self.number)
         return common.spawn_as_team_default(self.team, ctx, "level0", "rifle")
     end
 
@@ -218,23 +201,11 @@ return function(self, ctx)
         weapon_attr = weapon_attr,
     }
 
-    local task = TASKS.current(self.number)
-    local status
-    if task then
-        status = TASKS.maybe_preempt(state, ctx, select_task)
-        if status ~= STATUS_FAILURE then
-            return status
-        end
-
-        task = TASKS.current(self.number)
-        if task then
-            status = TASKS.run(task, state, ctx)
-            if status ~= STATUS_FAILURE then
-                return status
-            end
-        end
+    local supply_status = SUPPLY.tick(state, ctx)
+    if supply_status ~= STATUS_FAILURE then
+        TASKS.clear(state.number)
+        return supply_status
     end
 
-    task = TASKS.start(self.number, select_task(state))
-    return TASKS.run(task, state, ctx)
+    return TASKS.tick(state, ctx, select_task)
 end

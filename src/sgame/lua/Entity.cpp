@@ -38,6 +38,8 @@ Maryland 20850 USA.
 #include "shared/lua/LuaLib.h"
 #include "shared/lua/Utils.h"
 #include "sgame/sg_local.h"
+#include "sgame/CBSE.h"
+#include "sgame/Entities.h"
 
 using Shared::Lua::LuaLib;
 using Shared::Lua::RegType;
@@ -109,6 +111,39 @@ int IterateByClassName( lua_State* L )
 		}
 	}
 	return ret;
+}
+
+/// Count living buildables, including structures under construction, by team and name.
+// @function buildable_counts
+// @treturn table Maps team names to tables of counts by buildable name.
+// @within entity
+int BuildableCounts( lua_State* L )
+{
+	std::array<std::array<int, BA_NUM_BUILDABLES>, NUM_TEAMS> counts{};
+	ForEntities<BuildableComponent>( [&]( ::Entity& entity, BuildableComponent& ) {
+		const gentity_t* ent = entity.oldEnt;
+		if ( ent->inuse && ent->s.eType == entityType_t::ET_BUILDABLE && Entities::IsAlive( ent ) &&
+		     ( ent->buildableTeam == TEAM_ALIENS || ent->buildableTeam == TEAM_HUMANS ) )
+		{
+			counts[ent->buildableTeam][ent->s.modelindex]++;
+		}
+	} );
+
+	lua_createtable( L, 0, 2 );
+	for ( team_t team : { TEAM_ALIENS, TEAM_HUMANS } )
+	{
+		lua_newtable( L );
+		for ( int buildable = BA_NONE + 1; buildable < BA_NUM_BUILDABLES; ++buildable )
+		{
+			if ( counts[team][buildable] > 0 )
+			{
+				lua_pushinteger( L, counts[team][buildable] );
+				lua_setfield( L, -2, BG_Buildable( static_cast<buildable_t>( buildable ) )->name );
+			}
+		}
+		lua_setfield( L, -2, team == TEAM_ALIENS ? "aliens" : "humans" );
+	}
+	return 1;
 }
 
 /// Fetch an entity by its entity number via entity[idx]. Do not use index() directly.
@@ -225,6 +260,8 @@ void ExtraInit<::Lua::Entity>(lua_State* L, int metatable_index)
 	lua_setfield( L, metatable_index - 1, "find_by_id" );
 	lua_pushcfunction( L, ::Lua::IterateByClassName);
 	lua_setfield( L, metatable_index - 1, "iterate_classname" );
+	lua_pushcfunction( L, ::Lua::BuildableCounts );
+	lua_setfield( L, metatable_index - 1, "buildable_counts" );
 	lua_pushcfunction( L, ::Lua::New );
 	lua_setfield( L, metatable_index - 1, "new" );
 	lua_pushcfunction( L, ::Lua::Delete );

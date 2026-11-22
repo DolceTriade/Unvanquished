@@ -27,35 +27,12 @@ local STATE = behavior_state.new_behavior("build", {
     equip_retry_at = {},
     no_build_points_announced = { humans = false, aliens = false },
 }, { "equip_retry_at" })
+local SUPPLY = require("bots/resupply.lua").new(STATE.equip_retry_at)
 local TASKS = task_runtime.new_runtime()
 
 local BUILDER_ANCHOR_RADIUS = 700
 local ALIEN_EVOLVE_TARGETS = common.ALIEN_EVOLVE_TARGETS
 local ALIEN_COMBAT_TARGETS = common.ALIEN_COMBAT_TARGETS
-
-local function entity_ref(entity)
-    if not entity then
-        return nil
-    end
-
-    return {
-        number = entity.number,
-        generation = entity.generation,
-    }
-end
-
-local function resolve_entity_ref(ref)
-    if not ref then
-        return nil
-    end
-
-    local entity = sgame.entity[ref.number]
-    if not entity or entity.generation ~= ref.generation then
-        return nil
-    end
-
-    return entity
-end
 
 local function clear_alien_builder_owner(number)
     local owner = STATE.alien_builder_owner
@@ -74,7 +51,7 @@ local function alien_builder_owner()
         return nil
     end
 
-    local entity = resolve_entity_ref(owner)
+    local entity = cache.resolve_entity(owner)
     if not entity or not entity.client or entity.client.health <= 0 then
         STATE.alien_builder_owner = nil
         return nil
@@ -89,7 +66,7 @@ local function claim_alien_builder_owner(number)
         return false
     end
 
-    STATE.alien_builder_owner = entity_ref(entity)
+    STATE.alien_builder_owner = cache.entity_ref(entity)
     return true
 end
 
@@ -556,28 +533,6 @@ local function maybe_reload(team, client, weapon_attr, level, mind, enemy_visibl
     return ctx:reload()
 end
 
-local function maybe_equip(team, number, client, level, mind, enemy_visible, ctx)
-    if not is_human(team)
-        or enemy_visible
-        or elapsed_since(level.time, mind.enemyLastSeen) <= 1000 then
-        return STATUS_FAILURE
-    end
-
-    return common.equip_and_buy_overload(client, ctx, STATE.equip_retry_at, number, level.time)
-end
-
-local function maybe_empty_ammo_resupply(team, client, weapon_attr, ctx)
-    if not is_human(team) or not weapon_attr or weapon_attr.ammo <= 0 then
-        return STATUS_FAILURE
-    end
-
-    if (client.ammo or 0) > 0 or (client.clips or 0) > 0 then
-        return STATUS_FAILURE
-    end
-
-    return ctx:moveTo("arm")
-end
-
 local function maybe_retire_when_out_of_build_points(team, ctx)
     local team_name = is_human(team) and "humans" or is_alien(team) and "aliens" or nil
     if not team_name then
@@ -612,20 +567,6 @@ local function human_should_reload(team, client, weapon_attr, level, mind, enemy
         and weapon_attr ~= nil
         and weapon_attr.ammo > 0
         and (client.ammo or 0) / weapon_attr.ammo < 0.4
-end
-
-local function human_should_equip(team, level, mind, enemy_visible)
-    return is_human(team)
-        and not enemy_visible
-        and elapsed_since(level.time, mind.enemyLastSeen) > 1000
-end
-
-local function human_should_resupply_empty_ammo(team, client, weapon_attr)
-    return is_human(team)
-        and weapon_attr ~= nil
-        and weapon_attr.ammo > 0
-        and (client.ammo or 0) <= 0
-        and (client.clips or 0) <= 0
 end
 
 local function alien_support_needed(state)
@@ -731,13 +672,7 @@ local SUPPORT_TASK = {
                 return status
             end
 
-            status = maybe_equip(
-                state.team, state.number, state.client, state.level, state.mind, state.enemy_visible, ctx)
-            if status ~= STATUS_FAILURE then
-                return status
-            end
-
-            return maybe_empty_ammo_resupply(state.team, state.client, state.weapon_attr, ctx)
+            return STATUS_FAILURE
         end
 
         status = maybe_extinguish_fire(state.team, state.client, ctx)
@@ -776,16 +711,8 @@ local function should_support(state)
             return true
         end
 
-        if human_should_reload(state.team, state.client, state.weapon_attr, state.level, state.mind,
-            state.enemy_visible) then
-            return true
-        end
-
-        if human_should_equip(state.team, state.level, state.mind, state.enemy_visible) then
-            return true
-        end
-
-        return human_should_resupply_empty_ammo(state.team, state.client, state.weapon_attr)
+        return human_should_reload(state.team, state.client, state.weapon_attr, state.level, state.mind,
+            state.enemy_visible)
     end
 
     return alien_support_needed(state)
@@ -828,6 +755,7 @@ return function(self, ctx)
     end
 
     if should_spawn(self, PMF_QUEUED) then
+        SUPPLY.reset(self.number)
         return choose_spawn(team, number, team_snapshot, team_level_data, ctx)
     end
 
@@ -883,22 +811,11 @@ return function(self, ctx)
         end
     end
 
-    local task = TASKS.current(number)
-    if task then
-        status = TASKS.maybe_preempt(state, ctx, select_task)
-        if status ~= STATUS_FAILURE then
-            return status
-        end
-
-        task = TASKS.current(number)
-        if task then
-            status = TASKS.run(task, state, ctx)
-            if status ~= STATUS_FAILURE then
-                return status
-            end
-        end
+    local supply_status = SUPPLY.tick(state, ctx)
+    if supply_status ~= STATUS_FAILURE then
+        TASKS.clear(state.number)
+        return supply_status
     end
 
-    task = TASKS.start(number, select_task(state))
-    return TASKS.run(task, state, ctx)
+    return TASKS.tick(state, ctx, select_task)
 end

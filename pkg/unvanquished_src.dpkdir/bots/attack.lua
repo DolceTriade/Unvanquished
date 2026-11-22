@@ -1,7 +1,6 @@
 local constants = require("bots/consts.lua")
 local STATUS_FAILURE = constants.STATUS_FAILURE
 local STATUS_SUCCESS = constants.STATUS_SUCCESS
-local STATUS_RUNNING = constants.STATUS_RUNNING
 local PMF_QUEUED = constants.PMF_QUEUED
 
 local cache = require("bots/cache.lua")
@@ -20,9 +19,9 @@ local try_evolve_targets = common.try_evolve_targets
 local roam_buildings = common.roam_buildings
 local TASKS = task_runtime.new_runtime()
 local STATE = behavior_state.new_behavior("attack", {
-    human_equip_retry_at = {},
     equip_retry_at = {},
-}, { "human_equip_retry_at", "equip_retry_at" })
+}, { "equip_retry_at" })
+local SUPPLY = require("bots/resupply.lua").new(STATE.equip_retry_at)
 
 local function target_is_buildable(target)
     local entity = target_entity(target)
@@ -164,70 +163,6 @@ local function maybe_human_attack(client, weapon_attr, alert_active, enemy_visib
     return ctx:fight()
 end
 
-local function human_armoury_distance(mind)
-    return building_distance(mind, "arm")
-end
-
-local function maybe_equip_human_near_armoury(number, team, level, mind, client, ctx)
-    if not is_human(team) then
-        return STATUS_FAILURE
-    end
-
-    local retry_at = STATE.human_equip_retry_at[number]
-    if retry_at and retry_at > level.time then
-        return STATUS_FAILURE
-    end
-
-    local armoury_distance = human_armoury_distance(mind)
-    if not armoury_distance or armoury_distance >= 500 then
-        return STATUS_FAILURE
-    end
-
-    local status = common.equip_and_buy_overload(client, ctx, STATE.equip_retry_at, number, level.time)
-    if status == STATUS_FAILURE then
-        STATE.human_equip_retry_at[number] = level.time + 500
-        return STATUS_FAILURE
-    end
-
-    STATE.human_equip_retry_at[number] = nil
-    return status
-end
-
-local function human_should_equip_near_armoury(number, level, mind)
-    local retry_at = STATE.human_equip_retry_at[number]
-    if retry_at and retry_at > level.time then
-        return false
-    end
-
-    local armoury_distance = human_armoury_distance(mind)
-    return armoury_distance ~= nil and armoury_distance < 500
-end
-
-local function human_resupply_phase(number, level, client, weapon_attr, mind)
-    local target = common.human_resupply_target(level, mind, client, weapon_attr)
-    if not target or (target == "arm" and not common.can_attempt_purchase(client)) then
-        return nil
-    end
-    if target == "arm" then
-        local armoury_distance = human_armoury_distance(mind)
-        if armoury_distance and armoury_distance < 500 then
-            return "equip"
-        end
-
-        return "move_to_arm"
-    end
-
-    if target == "medistat" then
-        return "move_to_medistat"
-    end
-
-    if human_should_equip_near_armoury(number, level, mind) then
-        return "opportunistic_equip"
-    end
-
-    return nil
-end
-
 local ALIEN_EVOLVE_TARGETS = common.ALIEN_EVOLVE_TARGETS
 
 local function maybe_evolve(self, team, client, enemy_visible, level, ctx)
@@ -275,64 +210,6 @@ local COMBAT_TASK = {
     end,
 }
 
-local RESUPPLY_TASK = {
-    should_preempt = function(_, state)
-        return attack_alert_active(state)
-    end,
-    preempt_cooldown_ms = 1000,
-    run = function(task, state, ctx)
-        if not is_human(state.team) then
-            return STATUS_FAILURE
-        end
-
-        task.phase = task.phase or human_resupply_phase(
-            state.number, state.level, state.client, state.weapon_attr, state.mind)
-        if task.phase == nil then
-            return STATUS_FAILURE
-        end
-
-        if task.phase == "move_to_arm" or task.phase == "move_to_medistat" then
-            local building = task.phase == "move_to_arm" and "arm" or "medistat"
-            local distance = building_distance(state.mind, building)
-            if distance and distance < 100 then
-                task.phase = building == "arm" and "equip" or "heal"
-            else
-                local status = ctx:moveTo(building)
-                if status ~= STATUS_FAILURE then
-                    return status
-                end
-                task.phase = human_resupply_phase(
-                    state.number, state.level, state.client, state.weapon_attr, state.mind)
-                return task.phase and STATUS_RUNNING or STATUS_FAILURE
-            end
-        end
-
-        if task.phase == "heal" then
-            local status = ctx:heal()
-            return status ~= STATUS_FAILURE and status or STATUS_RUNNING
-        end
-
-        if task.phase == "equip" then
-            local status = common.equip_and_buy_overload(
-                state.client, ctx, STATE.equip_retry_at, state.number, state.level.time)
-            if status ~= STATUS_FAILURE then
-                return status
-            end
-
-            task.phase = human_resupply_phase(
-                state.number, state.level, state.client, state.weapon_attr, state.mind)
-            return task.phase and STATUS_RUNNING or STATUS_FAILURE
-        end
-
-        if task.phase == "opportunistic_equip" then
-            return maybe_equip_human_near_armoury(
-                state.number, state.team, state.level, state.mind, state.client, ctx)
-        end
-
-        return STATUS_FAILURE
-    end,
-}
-
 local ASSAULT_TASK = {
     should_preempt = function(_, state)
         return attack_alert_active(state)
@@ -341,13 +218,12 @@ local ASSAULT_TASK = {
         local status = nil
 
         if is_human(state.team) then
-            status = maybe_equip_human_near_armoury(
-                state.number, state.team, state.level, state.mind, state.client, ctx)
+            status = maybe_reload(state.team, state.weapon_attr, state.enemy_visible, state.client, ctx)
             if status ~= STATUS_FAILURE then
                 return status
             end
 
-            status = maybe_reload(state.team, state.weapon_attr, state.enemy_visible, state.client, ctx)
+            status = SUPPLY.resupply(state, ctx)
             if status ~= STATUS_FAILURE then
                 return status
             end
@@ -373,11 +249,6 @@ local function select_task(state)
         return COMBAT_TASK
     end
 
-    if is_human(state.team)
-        and human_resupply_phase(state.number, state.level, state.client, state.weapon_attr, state.mind) then
-        return RESUPPLY_TASK
-    end
-
     return ASSAULT_TASK
 end
 
@@ -386,6 +257,7 @@ return function(self, ctx)
     cache.refresh()
 
     if should_spawn(self, PMF_QUEUED) then
+        SUPPLY.reset(self.number)
         return common.spawn_as_team_default(self.team, ctx, "level0", "rifle")
     end
 
@@ -421,22 +293,11 @@ return function(self, ctx)
         return status
     end
 
-    local task = TASKS.current(self.number)
-    if task then
-        status = TASKS.maybe_preempt(state, ctx, select_task)
-        if status ~= STATUS_FAILURE then
-            return status
-        end
-
-        task = TASKS.current(self.number)
-        if task then
-            status = TASKS.run(task, state, ctx)
-            if status ~= STATUS_FAILURE then
-                return status
-            end
-        end
+    local supply_status = SUPPLY.tick(state, ctx)
+    if supply_status ~= STATUS_FAILURE then
+        TASKS.clear(state.number)
+        return supply_status
     end
 
-    task = TASKS.start(self.number, select_task(state))
-    return TASKS.run(task, state, ctx)
+    return TASKS.tick(state, ctx, select_task)
 end
