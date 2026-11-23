@@ -25,7 +25,7 @@
 		ui/alien_spawn.rml alien_spawn                         // ROCKETMENU_ALIENSPAWN
 		ui/alien_build.rml alien_build passthrough             // ROCKETMENU_ALIENBUILD
 		ui/human_build.rml human_build passthrough             // ROCKETMENU_HUMANBUILD
-		ui/human_buy.rml human_buy                             // ROCKETMENU_ARMOURYBUY
+		ui/human_buy.rml human_buy passthrough                 // ROCKETMENU_ARMOURYBUY
 		ui/alien_evo.rml alien_evo passthrough                 // ROCKETMENU_ALIENEVOLVE
 		ui/overload.rml overload                               // ROCKETMENU_OVERLOAD
 		ui/ingame_chat.rml ingame_chat                         // ROCKETMENU_CHAT

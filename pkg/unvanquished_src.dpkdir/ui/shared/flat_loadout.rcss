@@ -1,0 +1,236 @@
+body.flat-loadout {
+	width: 100%;
+	height: 100%;
+	background-color: #00000066;
+	color: #e6edf0;
+	font-size: 16dp;
+}
+
+.flat-loadout .loadout-overlay {
+	width: 100%;
+	height: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.flat-loadout .loadout {
+	width: 92%;
+	max-width: 78em;
+	background-color: #061416ee;
+	border-radius: 0.7em;
+	border: 1dp #006464;
+}
+.flat-loadout.alien .loadout {
+	background-color: #1a0d10ee;
+	border-color: #640000;
+}
+
+.flat-loadout .header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 0.65em 1em;
+	border-bottom: 1dp #006464;
+	color: #83fff5;
+}
+.flat-loadout.alien .header {
+	border-bottom-color: #640000;
+	color: #ff9999;
+}
+.flat-loadout .title {
+	font-size: 1.5em;
+	font-weight: bold;
+}
+.flat-loadout .close {
+	padding: 0.25em 0.65em;
+	background-color: transparent;
+	border: 1dp #a8b5b566;
+	border-radius: 0.3em;
+	color: #e6edf0;
+	tab-index: auto;
+}
+
+.flat-loadout .content {
+	display: flex;
+	padding: 0.75em 1em 1em;
+}
+.flat-loadout .choices {
+	flex: 1;
+	min-width: 0;
+}
+.flat-loadout .section {
+	font-weight: bold;
+	margin: 0.25em 0 0.35em;
+}
+.flat-loadout .cards {
+	display: flex;
+	flex-wrap: wrap;
+}
+.flat-loadout .slot {
+	width: 25%;
+	box-sizing: border-box;
+	padding: 0 0.35em 0.35em 0;
+}
+.flat-loadout .card {
+	display: block;
+	position: relative;
+	box-sizing: border-box;
+	width: 100%;
+	height: 3.9em;
+	padding: 0.45em 1.45em 0.3em 3.15em;
+	border: 1dp #83fff555;
+	border-radius: 0.45em;
+	background-color: #10292c;
+	color: #e6edf0;
+	tab-index: auto;
+}
+.flat-loadout .card.locked {
+	border-color: #56707177;
+	background-color: #192226;
+	color: #bcc8c9;
+}
+.flat-loadout .card.expensive {
+	border-color: #c48743;
+	background-color: #332719;
+	color: #f0dfc9;
+}
+.flat-loadout .card.active {
+	border-color: #00c8c8aa;
+	background-color: #10363a;
+}
+
+.flat-loadout.alien .card {
+	border-color: #ff4b4b88;
+	background-color: #30191d;
+}
+.flat-loadout.alien .card.locked {
+	border-color: #76535888;
+	background-color: #261e21;
+	color: #cfc0c0;
+}
+.flat-loadout.alien .card.expensive {
+	border-color: #c48743;
+	background-color: #382618;
+	color: #f0dfc9;
+}
+.flat-loadout.alien .card.overmindfar {
+	border-color: #8e4545aa;
+	background-color: #351f24;
+}
+.flat-loadout.alien .card.active {
+	border-color: #df5555aa;
+	background-color: #482024;
+}
+
+.flat-loadout .card:hover,
+.flat-loadout .card:focus {
+	border-color: #83fff5;
+}
+.flat-loadout.alien .card:hover,
+.flat-loadout.alien .card:focus {
+	border-color: #ff9999;
+}
+.flat-loadout .close:hover,
+.flat-loadout .close:focus {
+	border-color: #e6edf0;
+}
+
+.flat-loadout .icon-ring {
+	display: block;
+	position: absolute;
+	left: 0.2em;
+	top: 0.55em;
+	width: 2.75em;
+	height: 2.75em;
+	decorator: image(/ui/assets/circlemenu/circle);
+	image-color: #83fff5aa;
+}
+.flat-loadout .card:hover .icon-ring,
+.flat-loadout .card:focus .icon-ring,
+.flat-loadout .card.active .icon-ring {
+	decorator: image(/ui/assets/circlemenu/circle-hover);
+}
+.flat-loadout .card.locked .icon-ring {
+	image-color: #50696a;
+}
+.flat-loadout .card.expensive .icon-ring {
+	image-color: #d39a56;
+}
+.flat-loadout.alien .icon-ring {
+	image-color: #ff4444;
+}
+.flat-loadout.alien .card.locked .icon-ring {
+	image-color: #765358;
+}
+.flat-loadout.alien .card.overmindfar .icon-ring {
+	image-color: #8e4545;
+}
+.flat-loadout .card img {
+	position: absolute;
+	left: 0.35em;
+	top: 0.7em;
+	width: 2.45em;
+	height: 2.45em;
+}
+.flat-loadout .name {
+	font-weight: bold;
+	font-size: 0.94em;
+	line-height: 1.06em;
+}
+.flat-loadout .price {
+	font-size: 0.8em;
+}
+.flat-loadout .key,
+.flat-loadout icon {
+	position: absolute;
+	right: 0.4em;
+	font-size: 0.85em;
+}
+.flat-loadout .key {
+	top: 0.3em;
+}
+.flat-loadout icon {
+	bottom: 0.35em;
+	font-family: FontAwesome;
+}
+.flat-loadout .expensive .price,
+.flat-loadout .expensive icon {
+	color: #ffc478;
+}
+.flat-loadout .active icon {
+	color: #9affbd;
+}
+
+.flat-loadout .details {
+	box-sizing: border-box;
+	width: 23%;
+	margin-left: 0.5em;
+	padding: 0.75em;
+	background-color: #001010;
+	border-radius: 0.45em;
+	font-size: 0.9em;
+}
+.flat-loadout.alien .details {
+	background-color: #180000;
+}
+.flat-loadout .detail-name {
+	font-size: 1.25em;
+	font-weight: bold;
+}
+.flat-loadout .status {
+	color: #83fff5;
+	margin: 0.25em 0 0.6em;
+}
+.flat-loadout.alien .status {
+	color: #ff9999;
+}
+.flat-loadout .meter {
+	height: 0.3em;
+	margin: 0.2em 0 0.4em;
+	background-color: #003232;
+}
+.flat-loadout .meter div {
+	height: 100%;
+	background-color: #83fff5;
+}

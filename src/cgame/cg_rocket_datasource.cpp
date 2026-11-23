@@ -1336,7 +1336,7 @@ static Str::StringRef WeaponAvailability( int weapon )
 	if ( BG_InventoryContainsWeapon( weapon, cg.predictedPlayerState.stats ) )
 		return "active";
 
-	if ( !BG_WeaponUnlocked( weapon ) || BG_WeaponDisabled( weapon ) )
+	if ( !BG_WeaponUnlocked( weapon ) )
 		return "locked";
 
 	if ( BG_Weapon( weapon )->price > credits )
@@ -1406,7 +1406,7 @@ static void AddWeaponToBuyList( int i, const char *table, int tblIndex )
 	buf[ 0 ] = '\0';
 
 	if ( BG_Weapon( i )->team == TEAM_HUMANS && BG_Weapon( i )->purchasable &&
-	        i != WP_BLASTER )
+	        i != WP_BLASTER && !BG_WeaponDisabled( i ) )
 	{
 		Info_SetValueForKey( buf, "num", va( "%d", i ), false );
 		Info_SetValueForKey( buf, "name", _( BG_Weapon( i )->humanName ), false );
@@ -1450,7 +1450,7 @@ static Str::StringRef UpgradeAvailability( upgrade_t upgrade )
 	if ( BG_InventoryContainsUpgrade( upgrade, cg.snap->ps.stats ) )
 		return "active";
 
-	if ( !BG_UpgradeUnlocked( upgrade ) || BG_UpgradeDisabled( upgrade ) )
+	if ( !BG_UpgradeUnlocked( upgrade ) )
 		return "locked";
 
 	if ( !CanAffordUpgrade( upgrade, cg.snap->ps.stats ) )
@@ -1472,7 +1472,7 @@ static void AddUpgradeToBuyList( int i, const char *table, int tblIndex )
 	buf[ 0 ] = '\0';
 
 	if ( BG_Upgrade( i )->team == TEAM_HUMANS && BG_Upgrade( i )->purchasable &&
-	        i != UP_MEDKIT )
+	        i != UP_MEDKIT && !BG_UpgradeDisabled( i ) )
 	{
 		Info_SetValueForKey( buf, "num", va( "%d", i ), false );
 		Info_SetValueForKey( buf, "name", _( BG_Upgrade( i )->humanName ), false );
@@ -1559,7 +1559,7 @@ static Str::StringRef EvolveAvailability( class_t alienClass )
 	if ( cg.predictedPlayerState.stats[ STAT_CLASS ] == alienClass )
 		return "active";
 
-	if ( !BG_ClassUnlocked( alienClass ) || BG_ClassDisabled( alienClass ) )
+	if ( !BG_ClassUnlocked( alienClass ) )
 		return "locked";
 
 	if ( cg.predictedPlayerState.persistant[ PERS_CREDIT ] < info.evolveCost )
@@ -1590,7 +1590,7 @@ static void CG_Rocket_BuildAlienEvolveList( const char *table )
 		for ( i = 0; i < PCL_NUM_CLASSES; ++i )
 		{
 			// We are building the list for alien evolutions
-			if ( BG_Class( i )->team != TEAM_ALIENS )
+			if ( BG_Class( i )->team != TEAM_ALIENS || BG_ClassDisabled( i ) )
 			{
 				continue;
 			}
@@ -1615,7 +1615,7 @@ static void CG_Rocket_BuildAlienEvolveList( const char *table )
 				Info_SetValueForKey( buf, "price", va( "Returned: %.1f", -price / CREDITS_PER_EVO ), false );
 			}
 			bool doublegranger = ( i == PCL_ALIEN_BUILDER0 && BG_ClassUnlocked( PCL_ALIEN_BUILDER0_UPG ) && !BG_ClassDisabled( PCL_ALIEN_BUILDER0_UPG ) )
-				|| ( i == PCL_ALIEN_BUILDER0_UPG && ( !BG_ClassUnlocked( PCL_ALIEN_BUILDER0_UPG ) ) );
+				|| ( i == PCL_ALIEN_BUILDER0_UPG && !BG_ClassUnlocked( PCL_ALIEN_BUILDER0_UPG ) && !BG_ClassDisabled( PCL_ALIEN_BUILDER0 ) );
 			Info_SetValueForKey( buf, "visible", (doublegranger ? "false" : "true"), false );
 
 			Rocket_DSAddRow( "alienEvolveList", "default", buf );

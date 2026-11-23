@@ -386,7 +386,7 @@ Rml::Context *menuContext = nullptr;
 Rml::Context *hudContext = nullptr;
 
 Cvar::Cvar<bool> cg_circleMenusCaptureMouse(
-	"cg_circleMenusCaptureMouse", "circlemenus (except armoury) take mouse inputs",
+	"cg_circleMenusCaptureMouse", "passthrough menus take mouse inputs",
 	Cvar::NONE, true);
 
 Rml::PropertyId UnvPropertyId::Orientation;
