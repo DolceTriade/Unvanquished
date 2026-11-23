@@ -1314,6 +1314,12 @@ public:
 		{
 			for ( const entityState_t &es : cg.snap->entities )
 			{
+				// Only armories are usable without looking directly at them.
+				if ( es.eType != entityType_t::ET_BUILDABLE || es.modelindex != BA_H_ARMOURY )
+				{
+					continue;
+				}
+
 				if ( !BG_EntityIsUsable( es, CG_MyTeam() ) )
 				{
 					continue;

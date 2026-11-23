@@ -2302,7 +2302,9 @@ static void ClientThink_real( gentity_t *self )
 			// no entity in front of player - do a small area search
 			for ( ent = nullptr; ( ent = G_IterateEntitiesWithinRadius( ent, VEC2GLM( client->ps.origin ), ENTITY_USE_RANGE ) ); )
 			{
-				if ( G_PlayerCanActivateEntity( ent, static_cast<team_t>( client->pers.team ) ) )
+				if ( ent->s.eType == entityType_t::ET_BUILDABLE &&
+				     ent->s.modelindex == BA_H_ARMOURY &&
+				     G_PlayerCanActivateEntity( ent, static_cast<team_t>( client->pers.team ) ) )
 				{
 					if ( g_debugEntities.Get() > 1 )
 					{
