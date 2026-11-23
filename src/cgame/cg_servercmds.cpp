@@ -96,12 +96,6 @@ static void CG_ParseScores()
 	cg.scoreInvalidated = true;
 }
 
-static void CG_PrintBPMessage_f()
-{
-	// cg.bpMessage = TranslateText_Internal( false, 1 ); // Fuck do you mean it's not found?
-	cg.bpMessage = CG_Argv( 1 );
-}
-
 static void CG_MarkOverloadMenuDirty()
 {
 	rocketInfo.overloadMenuDirty = true;
@@ -1579,7 +1573,6 @@ static const consoleCommand_t svcommands[] =
 	{ "cs",               CG_ConfigStringModified_f },
 	{ "map_restart",      CG_MapRestart           },
 	{ "print",            CG_Print_f              },
-	{ "print_bp_message", CG_PrintBPMessage_f     },
 	{ "print_tr",         CG_PrintTR_f            },
 	{ "print_tr_p",       CG_PrintTR_plural_f     },
 	{ "scores",           CG_ParseScores          },

@@ -1206,13 +1206,6 @@ struct cg_t
 	int      spectatorTime; // next time to offset
 	bool scoreInvalidated; // needs update on next RocketUpdate
 
-	// bp vampire
-	int bpVampire[ NUM_TEAMS ];
-	int bpVampireOld[ NUM_TEAMS ];
-	int bpVampireTime;
-
-	std::string bpMessage;
-
 	// centerprinting
 	int  centerPrintTime;
 	float centerPrintSizeFactor;
