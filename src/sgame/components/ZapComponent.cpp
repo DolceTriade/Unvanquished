@@ -110,7 +110,6 @@ void FindZapChainTargets(zap_t *zap)
 			if (tr.entityNum == ENTITYNUM_NONE)
 			{
 				zap->targets[zap->numTargets] = enemy;
-				zap->distances[zap->numTargets] = distance;
 
 				if (++zap->numTargets >= LEVEL2_AREAZAP_MAX_TARGETS)
 				{
@@ -156,7 +155,6 @@ void ZapComponent::HandleZapTarget(Entity &target)
 {
 	if (zap.used)
 		return;
-	zap.timeAlive = 0;
 	zap.timeWrongTarget = 0;
 	zap.used = true;
 	glm::vec3 forward;
@@ -171,12 +169,10 @@ void ZapComponent::HandleZapTarget(Entity &target)
 		FindZapChainTargets(&zap);
 		for (int i = 1; i < zap.numTargets; ++i)
 		{
-			float damage = LEVEL2_AREAZAP_DMG * (1 - powf((zap.distances[i] /
-														   LEVEL2_AREAZAP_CHAIN_RANGE),
-														  LEVEL2_AREAZAP_CHAIN_FALLOFF)) +
-						   1;
-			target.Damage(damage, zap.creator.get(), glm::make_vec3(target.oldEnt->s.origin),
-						  glm::make_vec3(forward), DAMAGE_NO_LOCDAMAGE, MOD_LEVEL2_ZAP);
+			gentity_t *chainedTarget = zap.targets[i].get();
+			chainedTarget->entity->Damage(static_cast<float>(LEVEL2_AREAZAP_DMG),
+				zap.creator.get(), glm::make_vec3(chainedTarget->s.origin),
+				glm::make_vec3(forward), DAMAGE_NO_LOCDAMAGE, MOD_LEVEL2_ZAP);
 		}
 	}
 	zap.effectChannel = G_NewEntity(NO_CBSE);
@@ -268,23 +264,17 @@ void ZapComponent::UpdateZap(int timeDelta)
 		zap.timeWrongTarget = 0;
 	}
 
-	float baseDamage = LEVEL2_AREAZAP_DMG * std::min(static_cast<float>(zap.timeAlive) / 1000.0f, 3.0f);
-	if (zap.targets[0]->entity->Damage(baseDamage, zap.creator.get(), glm::make_vec3(zap.targets[0]->s.origin),
+	if (zap.targets[0]->entity->Damage(static_cast<float>(LEVEL2_AREAZAP_DMG), zap.creator.get(), glm::make_vec3(zap.targets[0]->s.origin),
 									   glm::make_vec3(forward), DAMAGE_NO_LOCDAMAGE, MOD_LEVEL2_ZAP))
 	{
 		FindZapChainTargets(&zap);
 		for (int i = 1; i < zap.numTargets; ++i)
 		{
 			gentity_t *target = zap.targets[i].get();
-			float damage = baseDamage * (1 - powf((zap.distances[i] /
-												   LEVEL2_AREAZAP_CHAIN_RANGE),
-												  LEVEL2_AREAZAP_CHAIN_FALLOFF)) +
-						   1;
-			target->entity->Damage(damage, zap.creator.get(), glm::make_vec3(target->s.origin),
+			target->entity->Damage(static_cast<float>(LEVEL2_AREAZAP_DMG), zap.creator.get(), glm::make_vec3(target->s.origin),
 								   glm::make_vec3(forward), DAMAGE_NO_LOCDAMAGE, MOD_LEVEL2_ZAP);
 		}
 	}
-	zap.timeAlive += timeDelta;
 	UpdateZapEffect(muzzle, &zap);
 }
 

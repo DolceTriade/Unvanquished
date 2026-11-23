@@ -1725,7 +1725,7 @@ static void BuildOverloadCatalog()
 	              PercentAttributeEffect( BG_ATTR_CLASS, "level3upg", "regen_rate", 0.1, 0.001 ),
 	              PercentAttributeEffect( BG_ATTR_CLASS, "level4", "regen_rate", 0.1, 0.001 ) } );
 	AddUpgrade( TEAM_ALIENS, DefaultUpgradeBaseCost( OVERLOAD_STAGE2_COUNT ), DefaultUpgradeStepCost( OVERLOAD_STAGE2_COUNT ), OVERLOAD_UNCAPPED_RANKS, "level2upg", "Advanced Marauder", "damage", "damage", "Advanced Marauder Zap Damage", "Increase advanced marauder zap damage.",
-	            { GameplayEffect( "LEVEL2_AREAZAP_DMG", 4.0 ) } );
+	            { GameplayEffect( "LEVEL2_AREAZAP_DMG", 2.0 ) } );
 	AddUpgrade( TEAM_ALIENS, DefaultUpgradeBaseCost( 0 ), DefaultUpgradeStepCost( 0 ), OVERLOAD_UNCAPPED_RANKS, "level2", "Marauder", "damage", "damage", "Marauder Damage", "Increase marauder claw damage.",
 	            { GameplayEffect( "LEVEL2_CLAW_DMG", 4.0 ) } );
 	AddUpgrade( TEAM_ALIENS, DefaultUpgradeBaseCost( OVERLOAD_STAGE2_COUNT ), DefaultUpgradeStepCost( OVERLOAD_STAGE2_COUNT ), OVERLOAD_UNCAPPED_RANKS, "level3", "Dragoon", "damage", "damage", "Dragoon Damage", "Increase dragoon claw damage.",

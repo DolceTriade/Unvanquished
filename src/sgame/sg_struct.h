@@ -730,9 +730,6 @@ struct zap_t
 	GentityRef creator;
 	GentityRef targets[ LEVEL2_AREAZAP_MAX_TARGETS ];
 	int       numTargets;
-	float     distances[ LEVEL2_AREAZAP_MAX_TARGETS ];
-
-	int       timeAlive;
 	int       timeWrongTarget;
 
 	// Owned by this struct
