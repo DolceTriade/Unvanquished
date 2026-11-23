@@ -15,6 +15,10 @@
 			margin: auto auto;
 			text-align: center;
 		}
+		center_print img {
+			padding-left: 0.5em;
+			vertical-align: top;
+		}
 		warmup_time {
 			font-size: 6em;
 		}
