@@ -120,6 +120,7 @@ void ABarricade_Shrink( gentity_t *self, bool shrink );
 
 // sg_buildpoints
 void              G_UpdateMinerIncome();
+void              G_UpdateQueuedBuildPoints();
 int               G_InitialBudgetForTeam( team_t team );
 void              G_SetTeamBuildPoints( team_t team, int amount );
 int               G_GetFreeBudget(team_t team);

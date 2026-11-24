@@ -3345,12 +3345,14 @@ static void CG_Rocket_DrawChatType()
 
 static void CG_Rocket_DrawMineRate()
 {
-	int totalBudget  = cg.snap->ps.persistant[ PERS_TOTALBUDGET ];
-	int spentBudget  = cg.snap->ps.persistant[ PERS_SPENTBUDGET ];
-	int freeBudget   = std::max( totalBudget - spentBudget, 0 );
+	int totalBudget = cg.snap->ps.persistant[ PERS_TOTALBUDGET ];
+	int spentBudget = cg.snap->ps.persistant[ PERS_SPENTBUDGET ];
+	int freeBudget = std::max( totalBudget - spentBudget, 0 );
+	int markedBudget = cg.snap->ps.persistant[ PERS_MARKEDBUDGET ];
+	int queuedBudget = cg.snap->ps.persistant[ PERS_QUEUEDBUDGET ];
 
-	Rocket_SetInnerRMLRaw( va( "%d BP available for construction.",
-	                       freeBudget ) );
+	Rocket_SetInnerRMLRaw( va( _( "BP: %d remaining / %d marked / %d queued" ),
+	                           freeBudget, markedBudget, queuedBudget ) );
 }
 
 static void CG_Rocket_DrawVote_internal( team_t team )

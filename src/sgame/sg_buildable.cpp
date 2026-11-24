@@ -2653,12 +2653,7 @@ void G_HandleClientBuildQueue( gentity_t *ent )
 		return;
 	}
 
-	if ( q.queue.empty() )
-	{
-		return;
-	}
-
-	while ( true )
+	while ( !q.queue.empty() )
 	{
 		auto next = q.queue.front();
 		q.queue.pop_front();

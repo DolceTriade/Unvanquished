@@ -105,6 +105,30 @@ void G_UpdateMinerIncome()
 	}
 }
 
+void G_UpdateQueuedBuildPoints()
+{
+	int queuedBudget[ NUM_TEAMS ] = {};
+	for ( const auto &builderQueue : level.buildQueue )
+	{
+		for ( const auto &queued : builderQueue.queue )
+		{
+			if ( queued )
+			{
+				queuedBudget[ queued->buildableTeam ] += BG_Buildable( queued->s.modelindex )->buildPoints;
+			}
+		}
+	}
+
+	for ( int i = 0; i < level.maxclients; ++i )
+	{
+		if ( g_entities[ i ].inuse )
+		{
+			auto &client = *g_entities[ i ].client;
+			client.ps.persistant[ PERS_QUEUEDBUDGET ] = queuedBudget[ client.pers.team ];
+		}
+	}
+}
+
 void G_SetTeamBuildPoints( team_t team, int amount )
 {
 	if ( !G_IsPlayableTeam( team ) )

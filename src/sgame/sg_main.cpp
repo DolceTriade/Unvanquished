@@ -2435,6 +2435,7 @@ void G_RunFrame( int levelTime )
 	});
 
 	G_UpdateMinerIncome();
+	G_UpdateQueuedBuildPoints();
 
 	// perform final fixups on the players
 	ent = &g_entities[ 0 ];
