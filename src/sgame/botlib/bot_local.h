@@ -74,6 +74,7 @@ struct OffMeshConnection
 	unsigned char area;
 	unsigned char dir;
 	unsigned int userid;
+	std::string luaFunction;
 };
 
 struct OffMeshConnections
@@ -85,6 +86,7 @@ struct OffMeshConnections
 	unsigned char areas[ MAX_CON ]; // dtOffMeshConnection::flags
 	unsigned char dirs[ MAX_CON ]; // likely dtOffMeshConnection::side
 	unsigned int userids[ MAX_CON ]; // dtOffMeshConnection::userId
+	std::string luaFunctions[ MAX_CON ];
 	int      offMeshConCount;
 
 	OffMeshConnections() : offMeshConCount( 0 ) { }
@@ -113,6 +115,7 @@ struct OffMeshConnections
 			areas[ i ] = areas[ i + 1 ];
 			dirs[ i ] = dirs[ i + 1 ];
 			userids[ i ] = userids[ i + 1 ];
+			luaFunctions[ i ] = std::move( luaFunctions[ i + 1 ] );
 		}
 		offMeshConCount--;
 	}
@@ -135,10 +138,11 @@ struct OffMeshConnections
 		end[ 2 ] = c.end[ 2 ];
 
 		rad[ offMeshConCount ] = c.radius;
-		flags[ offMeshConCount ] = c.flag;
+		flags[ offMeshConCount ] = !c.luaFunction.empty() ? c.flag | POLYFLAGS_LUA : c.flag;
 		areas[ offMeshConCount ] = c.area;
 		dirs[ offMeshConCount ] = c.dir;
-		userids[ offMeshConCount ] = c.userid;
+		userids[ offMeshConCount ] = !c.luaFunction.empty() ? offMeshConCount + 1 : c.userid;
+		luaFunctions[ offMeshConCount ] = c.luaFunction;
 
 		offMeshConCount++;
 		return true;
@@ -186,11 +190,17 @@ struct Bot_t
 	dtPolyRef         cornerPolys[ MAX_CORNERS ];
 	int               numCorners;
 	bool              offMesh;
+	int               failedNavconUntil = 0;
+	dtPolyRef         failedNavconPoly = 0;
 	rVec              offMeshStart;
 	rVec              offMeshEnd;
 	dtPolyRef         offMeshPoly;
 	dtRouteResult     routeResults[ MAX_ROUTE_CACHE ];
 };
+
+const char *G_BotNavconHandler( int botClientNum );
+bool G_BotNavconInfo( int botClientNum, glm::vec3 &start, glm::vec3 &finish, bool &atExit );
+void G_BotCompleteNavcon( int botClientNum, bool failed );
 
 
 /*

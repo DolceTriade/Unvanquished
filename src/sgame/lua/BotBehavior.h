@@ -45,6 +45,9 @@ AIBehaviorTree_t *LoadLuaBehavior( Str::StringRef file );
 void FreeLuaBehaviorTree( AIBehaviorTree_t *tree );
 void FreeLuaActionNode( AIGenericNode_t *node );
 void ResetBotBehaviorState( botMemory_t& memory );
+int RunNavconHandler( gentity_t *bot, const char *handler, const glm::vec3 &start,
+			      const glm::vec3 &finish, bool atExit, int elapsedMs );
+void ResetNavconHandler( int clientNum );
 
 }  // namespace Lua
 

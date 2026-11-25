@@ -40,6 +40,7 @@ Maryland 20850 USA.
 #include "common/Common.h"
 #include "sg_local.h"
 #include "botlib/bot_api.h"
+#include "sg_bot_public.h"
 
 #define IS_NON_NULL_VEC3(vec3tor) (vec3tor[0] || vec3tor[1] || vec3tor[2])
 
@@ -105,6 +106,25 @@ public:
 	}
 };
 static ShowBehaviorCmd showBehaviorRegistration;
+
+class ReloadBotNavconsCmd : public Cmd::StaticCmd
+{
+public:
+	ReloadBotNavconsCmd() : StaticCmd( "reloadBotNavcons", 0, "reload the current map's bot navcon Lua handlers" ) {}
+	void Run( const Cmd::Args& args ) const override
+	{
+		if ( args.Argc() != 1 )
+		{
+			PrintUsage( args, "" );
+			return;
+		}
+		if ( !G_BotReloadNavcons() )
+		{
+			Print( "Failed to reload bot navcon Lua handlers" );
+		}
+	}
+};
+static ReloadBotNavconsCmd reloadBotNavconsRegistration;
 
 static void Svcmd_EntityFire_f()
 {

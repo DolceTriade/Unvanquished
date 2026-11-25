@@ -63,6 +63,8 @@ void G_BotRemoveObstacle( int obstacleNum );
 void G_BotUpdateObstacles();
 void G_BotBackgroundNavgen();
 bool G_BotInit();
+void G_BotLoadNavconLua();
+bool G_BotReloadNavcons();
 void G_BotCleanup();
 void G_BotTransitionTraceShutdown();
 void G_BotFill( bool immediately );

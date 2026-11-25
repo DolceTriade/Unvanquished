@@ -53,6 +53,7 @@ enum navPolyFlags
 	POLYFLAGS_DISABLED = 0,
 	POLYFLAGS_WALK     = 1 << 0,
 	POLYFLAGS_JETPACK  = 1 << 1,
+	POLYFLAGS_LUA      = 1 << 2,
 	POLYFLAGS_ALL      = 0xffff, // All abilities.
 };
 

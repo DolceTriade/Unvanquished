@@ -99,8 +99,7 @@ void BotSaveOffMeshConnections( NavData_t *nav )
 
 	for ( int n = 0; n < conCount; n++ )
 	{
-		// userids is unused.
-		s = va( "%.0f %.0f %.0f %.0f %.0f %.0f %.0f %d %d %d\n",
+		s = va( "%.0f %.0f %.0f %.0f %.0f %.0f %.0f %d %d %d%s%s\n",
 			nav->process.con.verts[ ( 6 * n ) + 0 ],
 			nav->process.con.verts[ ( 6 * n ) + 1 ],
 			nav->process.con.verts[ ( 6 * n ) + 2 ],
@@ -110,7 +109,9 @@ void BotSaveOffMeshConnections( NavData_t *nav )
 			nav->process.con.rad[ n ],
 			nav->process.con.flags[ n ],
 			nav->process.con.areas[ n ],
-			nav->process.con.dirs[ n ] );
+			nav->process.con.dirs[ n ],
+			nav->process.con.luaFunctions[ n ].empty() ? "" : " ",
+			nav->process.con.luaFunctions[ n ].c_str() );
 
 		trap_FS_Write( s, strlen( s ), f );
 	}
@@ -261,7 +262,24 @@ static void BotLoadOffMeshConnections( const char *species, OffMeshConnections &
 			&con.dirs[ con.offMeshConCount ],
 			&dummy );
 
-		if ( scanned != 10 )
+		if ( scanned == 10 )
+		{
+			con.luaFunctions[ con.offMeshConCount ].clear();
+		}
+		else if ( scanned == 11 )
+		{
+			// Read the optional handler after the ten legacy numeric fields.
+			char handler[ 64 ];
+			scanned = sscanf( line, "%*f %*f %*f %*f %*f %*f %*f %*hu %*hhu %*hhu %63s %c",
+				handler, &dummy );
+			if ( scanned != 1 )
+			{
+				Log::Warn( "Malformed Lua handler in navcon entry %d in %s", entry, filePath );
+				continue;
+			}
+			con.luaFunctions[ con.offMeshConCount ] = handler;
+		}
+		else
 		{
 			if ( scanned > 10 )
 			{
@@ -275,12 +293,16 @@ static void BotLoadOffMeshConnections( const char *species, OffMeshConnections &
 			continue;
 		}
 
-		// userids is unused.
-		con.userids[ con.offMeshConCount ] = 0U;
+		con.userids[ con.offMeshConCount ] = !con.luaFunctions[ con.offMeshConCount ].empty()
+			? static_cast<unsigned int>( con.offMeshConCount + 1 ) : 0U;
+		if ( !con.luaFunctions[ con.offMeshConCount ].empty() )
+		{
+			con.flags[ con.offMeshConCount ] |= POLYFLAGS_LUA;
+		}
 		con.offMeshConCount++;
 	}
 
-	Log::Debug( "Loaded %d connections from navcon file %s", con.offMeshConCount, filePath );
+	Log::Notice( "Loaded %d connections from navcon file %s", con.offMeshConCount, filePath );
 
 	BG_Free( navcon );
 	return;

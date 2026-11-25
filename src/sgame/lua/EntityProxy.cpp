@@ -91,6 +91,19 @@ static bool IsLiveEntity( EntityProxy* proxy )
 // @tfield array origin Read/Write.
 // @within EntityProxy
 GET_FUNC2( origin, Shared::Lua::PushVec3( L, proxy->ent->s.origin ) )
+/// Player velocity. Read/write for client entities.
+// @tfield array velocity Read/Write.
+// @within EntityProxy
+static int Getvelocity( lua_State* L )
+{
+	EntityProxy* proxy = LuaLib<EntityProxy>::check( L, 1 );
+	if ( !IsLiveEntity( proxy ) || !proxy->ent->client )
+	{
+		return 0;
+	}
+	Shared::Lua::PushVec3( L, proxy->ent->client->ps.velocity );
+	return 1;
+}
 /// Entity origin2. Array of floats starting at index 1.
 // Can mean a lot of things depending on the context.
 // @tfield array origin Read/Write.
@@ -297,11 +310,20 @@ static int Setorigin( lua_State* L )
 	if ( lua_istable( L, 2 ) )
 	{
 		EntityProxy* proxy = LuaLib<EntityProxy>::check( L, 1 );
-		if ( !IsLiveEntity( proxy ) ) return 0;
+		if ( !IsLiveEntity( proxy ) )
+		{
+			return 0;
+		}
 		vec3_t origin;
-		Shared::Lua::CheckVec3( L, 2, origin );
-		VectorCopy( origin, proxy->ent->s.origin );
-		VectorCopy( origin, proxy->ent->r.currentOrigin );
+		if ( !Shared::Lua::CheckVec3( L, 2, origin ) )
+		{
+			return 0;
+		}
+		G_SetOrigin( proxy->ent, VEC2GLM( origin ) );
+		if ( proxy->ent->client )
+		{
+			VectorCopy( origin, proxy->ent->client->ps.origin );
+		}
 		trap_LinkEntity( proxy->ent );
 	}
 	return 0;
@@ -317,6 +339,26 @@ static int Setorigin2( lua_State* L )
 		Shared::Lua::CheckVec3( L, 2, origin );
 		VectorCopy( origin, proxy->ent->s.origin2 );
 	}
+	return 0;
+}
+
+static int Setvelocity( lua_State* L )
+{
+	if ( !lua_istable( L, 2 ) )
+	{
+		return 0;
+	}
+	EntityProxy* proxy = LuaLib<EntityProxy>::check( L, 1 );
+	if ( !IsLiveEntity( proxy ) || !proxy->ent->client )
+	{
+		return 0;
+	}
+	vec3_t velocity;
+	if ( !Shared::Lua::CheckVec3( L, 2, velocity ) )
+	{
+		return 0;
+	}
+	VectorCopy( velocity, proxy->ent->client->ps.velocity );
 	return 0;
 }
 
@@ -578,6 +620,7 @@ RegType<::Lua::EntityProxy> EntityProxyMethods[] = {
 
 luaL_Reg EntityProxyGetters[] = {
 	GETTER( origin ),
+	GETTER( velocity ),
 	GETTER( origin2 ),
 	GETTER( id ),
 	GETTER( class_name ),
@@ -606,6 +649,7 @@ luaL_Reg EntityProxyGetters[] = {
 
 luaL_Reg EntityProxySetters[] = {
 	SETTER( origin ),
+	SETTER( velocity ),
 	SETTER( origin2 ),
 	SETTER( angles ),
 	SETTER( nextthink ),

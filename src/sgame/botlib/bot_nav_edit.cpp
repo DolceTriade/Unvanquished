@@ -267,6 +267,11 @@ public:
 				Print( usage );
 				return;
 			}
+			if ( args.Argc() > 5 )
+			{
+				Print( usage );
+				return;
+			}
 
 			G_BotNavInit( 0 );
 			if ( navMeshLoaded != navMeshStatus_t::LOADED )
@@ -325,7 +330,7 @@ public:
 
 	void Run( const Cmd::Args &args ) const override
 	{
-		const char usage[] = "Usage: addcon start <dir> (<radius> (jetpack))\n"
+		const char usage[] = "Usage: addcon start <dir> [radius] [jetpack|luaFunction]\n"
 		                     " addcon end";
 		const char *arg = nullptr;
 
@@ -371,29 +376,51 @@ public:
 				cmd.pc.area = DT_TILECACHE_WALKABLE_AREA;
 				cmd.pc.flag = POLYFLAGS_WALK;
 				cmd.pc.userid = 0;
+				cmd.pc.luaFunction.clear();
 				cmd.pc.radius = DEFAULT_CONNECTION_SIZE;
 
 				if ( args.Argc() >= 4 )
 				{
 					float val = 0.f;
-					if ( !Str::ToFloat( args.Argv( 3 ), val ) || val < 10.f )
+					bool isRadius = Str::ToFloat( args.Argv( 3 ), val );
+					if ( isRadius && val < 10.f )
 					{
 						Print( "Invalid argument for radius, must be 10 or more" );
 						return;
 					}
-					cmd.pc.radius = val;
+					if ( isRadius )
+					{
+						cmd.pc.radius = val;
+					}
+					else if ( args.Argc() == 4 && Q_stricmp( args.Argv( 3 ).c_str(), "jetpack" ) == 0 )
+					{
+						cmd.pc.flag = POLYFLAGS_JETPACK;
+						cmd.pc.luaFunction.clear();
+					}
+					else if ( args.Argc() == 4 && !isRadius )
+					{
+						cmd.pc.luaFunction = args.Argv( 3 );
+					}
+					else
+					{
+						Print( "Invalid radius or handler" );
+						return;
+					}
 				}
-				if ( args.Argc() == 5 )
+				if ( args.Argc() >= 5 )
 				{
-					// TODO: only allow this for the human_naked class
 					const std::string &subArg = args.Argv( 4 );
 					if ( Q_stricmp( subArg.c_str(), "jetpack" ) == 0 )
 					{
 						cmd.pc.flag = POLYFLAGS_JETPACK;
 					}
+					else if ( args.Argc() == 5 )
+					{
+						cmd.pc.luaFunction = subArg;
+					}
 					else
 					{
-						Print( "Invalid argument for flags, must be jetpack if specified" );
+						Print( usage );
 						return;
 					}
 				}
@@ -503,12 +530,14 @@ public:
 				return;
 			}
 			int n = i * 6;
+			const char *details = !cons.luaFunctions[ i ].empty()
+				? va( ", Lua %s", cons.luaFunctions[ i ].c_str() )
+				: cons.flags[ i ] == POLYFLAGS_JETPACK ? ", jetpack" : "";
 			Print( "navcon %s^*, from ( %.0f, %.0f, %.0f ) to ( %.0f, %.0f, %.0f ), %s, radius %.0f%s",
 			       isStart ? "^2start" : "^3end",
 			       cons.verts[ n ], cons.verts[ n + 2 ], cons.verts[ n + 1 ],
 			       cons.verts[ n + 3 ], cons.verts[ n + 5 ], cons.verts[ n + 4 ],
-			       cons.dirs[ i ] == 0 ? "oneway" : "twoway", cons.rad[ i ],
-			       cons.flags[ i ] == POLYFLAGS_JETPACK ? ", jetpack" : "");
+			       cons.dirs[ i ] == 0 ? "oneway" : "twoway", cons.rad[ i ], details );
 		}
 	}
 };

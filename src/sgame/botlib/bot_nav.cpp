@@ -136,6 +136,7 @@ void G_BotSetNavMesh( gentity_t *ent )
 		polyflags |= POLYFLAGS_JETPACK;
 	}
 	bot.filter.setIncludeFlags( polyflags );
+	bot.filter.setExcludeFlags( 0 );
 
 	bot.nav = nav;
 	float clearVec[3]{};
@@ -143,6 +144,8 @@ void G_BotSetNavMesh( gentity_t *ent )
 	bot.clientNum = ent->num();
 	bot.needReplan = true;
 	bot.offMesh = false;
+	bot.failedNavconUntil = 0;
+	bot.failedNavconPoly = 0;
 	bot.numCorners = 0;
 	memset( bot.routeResults, 0, sizeof( bot.routeResults ) );
 }
@@ -271,6 +274,65 @@ bool G_IsBotOverNavcon( int botClientNum )
 	return overOffMeshConnectionStart( bot, spos );
 }
 
+const char *G_BotNavconHandler( int botClientNum )
+{
+	Bot_t *bot = &agents[ botClientNum ];
+	if ( !bot->offMesh || !bot->nav )
+	{
+		return nullptr;
+	}
+
+	const dtOffMeshConnection *connection = bot->nav->mesh->getOffMeshConnectionByRef( bot->offMeshPoly );
+	if ( !connection || !connection->userId ||
+	     connection->userId > static_cast<unsigned int>( bot->nav->process.con.offMeshConCount ) )
+	{
+		return nullptr;
+	}
+
+	// Detour user IDs are 1-based; luaFunctions is a 0-based array.
+	const std::string &name = bot->nav->process.con.luaFunctions[ connection->userId - 1 ];
+	if ( !name.empty() && bot->failedNavconPoly == bot->offMeshPoly )
+	{
+		// Let the normal behavior and native off-mesh traversal recover from a
+		// failed Lua handler. Keep the link in pathfinding; excluding every Lua
+		// link can leave the bot without any route at all.
+		return nullptr;
+	}
+	return name.empty() ? nullptr : name.c_str();
+}
+
+bool G_BotNavconInfo( int botClientNum, glm::vec3 &start, glm::vec3 &finish, bool &atExit )
+{
+	Bot_t *bot = &agents[ botClientNum ];
+	if ( !bot->offMesh || !G_BotNavconHandler( botClientNum ) )
+	{
+		return false;
+	}
+	start = bot->offMeshStart.ToQuake();
+	finish = bot->offMeshEnd.ToQuake();
+	glm::vec3 pos = VEC2GLM( g_entities[ botClientNum ].s.origin );
+	const dtOffMeshConnection *connection = bot->nav->mesh->getOffMeshConnectionByRef( bot->offMeshPoly );
+	float radius = connection ? connection->rad : 0.0f;
+	atExit = glm::distance2( glm::vec2( pos ), glm::vec2( finish ) ) <= radius * radius
+	      && std::abs( pos.z - finish.z ) <= STEPSIZE;
+	return true;
+}
+
+void G_BotCompleteNavcon( int botClientNum, bool failed )
+{
+	if ( botClientNum >= 0 && botClientNum < MAX_CLIENTS )
+	{
+		Bot_t &bot = agents[ botClientNum ];
+		bot.offMesh = false;
+		bot.needReplan = true;
+		if ( failed )
+		{
+			bot.failedNavconUntil = level.time + 2000;
+			bot.failedNavconPoly = bot.offMeshPoly;
+		}
+	}
+}
+
 static void G_UpdatePathCorridor( Bot_t *bot, rVec spos, botRouteTargetInternal target )
 {
 	bot->corridor.movePosition( spos, bot->nav->query, &bot->filter );
@@ -317,6 +379,12 @@ void G_BotUpdatePath( int botClientNum, const botRouteTarget_t *target, botNavCm
 	if ( !cmd || !target )
 	{
 		return;
+	}
+	if ( bot->failedNavconUntil && level.time >= bot->failedNavconUntil
+	  && ( !bot->offMesh || bot->offMeshPoly != bot->failedNavconPoly ) )
+	{
+		bot->failedNavconUntil = 0;
+		bot->failedNavconPoly = 0;
 	}
 
 	GetEntPosition( botClientNum, spos );
@@ -430,9 +498,15 @@ void G_BotUpdatePath( int botClientNum, const botRouteTarget_t *target, botNavCm
 
 		cmd->havePath = true;
 
-		if ( withinRadiusOfOffMeshConnection( bot, spos, bot->offMeshEnd, bot->offMeshPoly ) )
+		if ( !G_BotNavconHandler( botClientNum )
+		  && withinRadiusOfOffMeshConnection( bot, spos, bot->offMeshEnd, bot->offMeshPoly ) )
 		{
 			bot->offMesh = false;
+			if ( bot->failedNavconPoly == bot->offMeshPoly )
+			{
+				bot->failedNavconPoly = 0;
+				bot->failedNavconUntil = 0;
+			}
 		}
 	}
 }

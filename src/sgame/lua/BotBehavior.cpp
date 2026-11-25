@@ -58,6 +58,7 @@ struct BotContext
 	gentity_t *self;
 	AILuaNode_t *node;
 	BotBehaviorState *actionState;
+	bool navcon;
 };
 
 namespace
@@ -577,8 +578,9 @@ static AINodeStatus_t ExecuteAction( BotContext *ctx, const char *name, AINodeRu
 		actionNode = &replacement.action;
 	}
 
-	AINodeStatus_t status =
-		BotEvaluateNode( ctx->self, reinterpret_cast<AIGenericNode_t *>( actionNode ) );
+	AINodeStatus_t status = ctx->navcon
+		? run( ctx->self, reinterpret_cast<AIGenericNode_t *>( actionNode ) )
+		: BotEvaluateNode( ctx->self, reinterpret_cast<AIGenericNode_t *>( actionNode ) );
 	TraceLuaAction( ctx, L, name, status );
 	return status;
 }
@@ -686,6 +688,7 @@ DEFINE_BOT_ACTION_METHOD( roam, BotActionRoam, 0, 0 )
 DEFINE_BOT_ACTION_METHOD( roamInRadius, BotActionRoamInRadius, 2, 2 )
 DEFINE_BOT_ACTION_METHOD( rush, BotActionRush, 0, 0 )
 DEFINE_BOT_ACTION_METHOD( say, BotActionSay, 1, 2 )
+
 static int MethodspawnAs( lua_State *L, BotContext *ctx )
 {
 	lua_pushinteger( L, ExecuteSpawnAs( ctx, L ) );
@@ -966,7 +969,135 @@ static void EnsureBotContextRegistered( lua_State *L )
 	botContextRegistered = true;
 }
 
-}  // namespace
+struct NavconLuaState
+{
+	std::string handler;
+	int stateRef = LUA_NOREF;
+	AILuaNode_t fakeNode = { LUA_ACTION_NODE, nullptr, LUA_NOREF };
+	BotBehaviorState actionState;
+};
+
+static NavconLuaState navconStates[ MAX_CLIENTS ];
+
+static void ResetNavconActionState( NavconLuaState &state )
+{
+	for ( AIBotActionWrapper &wrapper : state.actionState.actions )
+	{
+		DestroyActionWrapper( wrapper );
+	}
+	state.actionState.ownerNode = nullptr;
+	state.actionState.activeAction = 0;
+	state.actionState.activeActionName[ 0 ] = '\0';
+	state.actionState.activeActionSource[ 0 ] = '\0';
+	state.actionState.activeActionLine = 0;
+	state.actionState.traceInfo = {
+		state.actionState.activeActionName,
+		state.actionState.activeActionSource,
+		0
+	};
+}
+
+static void PushNavconLink( lua_State *L, gentity_t *bot, const glm::vec3 &start,
+			    const glm::vec3 &finish, bool atExit, int elapsedMs )
+{
+	lua_newtable( L );
+	Shared::Lua::PushVec3( L, GLM4READ( start ) );
+	lua_setfield( L, -2, "start" );
+	Shared::Lua::PushVec3( L, GLM4READ( finish ) );
+	lua_setfield( L, -2, "finish" );
+	Shared::Lua::PushVec3( L, bot->s.origin );
+	lua_setfield( L, -2, "position" );
+	Shared::Lua::PushVec3( L, bot->client->ps.velocity );
+	lua_setfield( L, -2, "velocity" );
+	lua_pushboolean( L, bot->client->ps.groundEntityNum != ENTITYNUM_NONE );
+	lua_setfield( L, -2, "grounded" );
+	lua_pushboolean( L, atExit );
+	lua_setfield( L, -2, "atExit" );
+	lua_pushinteger( L, elapsedMs );
+	lua_setfield( L, -2, "elapsedMs" );
+	lua_pushstring( L, BG_Class( static_cast<class_t>( bot->client->ps.stats[ STAT_CLASS ] ) )->name );
+	lua_setfield( L, -2, "class" );
+}
+}
+
+void ResetNavconHandler( int clientNum )
+{
+	if ( clientNum < 0 || clientNum >= MAX_CLIENTS )
+	{
+		return;
+	}
+	NavconLuaState &state = navconStates[ clientNum ];
+	if ( state.stateRef != LUA_NOREF && State() )
+	{
+		luaL_unref( State(), LUA_REGISTRYINDEX, state.stateRef );
+	}
+	ResetNavconActionState( state );
+	state.handler.clear();
+	state.stateRef = LUA_NOREF;
+}
+
+int RunNavconHandler( gentity_t *bot, const char *handler, const glm::vec3 &start,
+		      const glm::vec3 &finish, bool atExit, int elapsedMs )
+{
+	if ( !bot || !bot->botMind || !handler || !*handler )
+	{
+		return STATUS_FAILURE;
+	}
+	lua_State *L = State();
+	if ( !L )
+	{
+		return STATUS_FAILURE;
+	}
+	int clientNum = bot->s.number;
+	NavconLuaState &state = navconStates[ clientNum ];
+	if ( state.handler != handler )
+	{
+		ResetNavconHandler( clientNum );
+		state.handler = handler;
+		state.actionState.ownerNode = &state.fakeNode;
+		lua_newtable( L );
+		state.stateRef = luaL_ref( L, LUA_REGISTRYINDEX );
+	}
+	EnsureBotContextRegistered( L );
+	lua_getglobal( L, handler );
+	if ( !lua_isfunction( L, -1 ) )
+	{
+		lua_pop( L, 1 );
+		Log::Warn( "Navcon Lua handler '%s' is missing or is not a function", handler );
+		ResetNavconHandler( clientNum );
+		return STATUS_FAILURE;
+	}
+	BotContext context = { bot, &state.fakeNode, &state.actionState, true };
+	LuaLib<EntityProxy>::push( L, Entity::CreateProxy( bot, L ) );
+	LuaLib<BotContext>::push( L, &context );
+	PushNavconLink( L, bot, start, finish, atExit, elapsedMs );
+	lua_rawgeti( L, LUA_REGISTRYINDEX, state.stateRef );
+	if ( lua_pcall( L, 4, 1, 0 ) != LUA_OK )
+	{
+		Log::Warn( "Navcon Lua handler '%s' failed: %s", handler, lua_tostring( L, -1 ) );
+		lua_pop( L, 1 );
+		ResetNavconHandler( clientNum );
+		return STATUS_FAILURE;
+	}
+	if ( !lua_isinteger( L, -1 ) )
+	{
+		lua_pop( L, 1 );
+		ResetNavconHandler( clientNum );
+		return STATUS_FAILURE;
+	}
+	int status = lua_tointeger( L, -1 );
+	lua_pop( L, 1 );
+	if ( status != STATUS_RUNNING && status != STATUS_SUCCESS && status != STATUS_FAILURE )
+	{
+		ResetNavconHandler( clientNum );
+		return STATUS_FAILURE;
+	}
+	if ( status != STATUS_RUNNING )
+	{
+		ResetNavconHandler( clientNum );
+	}
+	return status;
+}
 
 const BotActionTraceInfo *GetBotActionTraceInfo( const botMemory_t& memory )
 {
@@ -997,7 +1128,7 @@ AINodeStatus_t runLuaBehavior( gentity_t *self, AIGenericNode_t *node )
 	AILuaNode_t *root = reinterpret_cast<AILuaNode_t *>( bt->root );
 	EnsureBotContextRegistered( L );
 
-	BotContext context = { self, root, &GetBotBehaviorState( *self->botMind, root ) };
+	BotContext context = { self, root, &GetBotBehaviorState( *self->botMind, root ), false };
 	lua_pushcfunction( L, LuaTraceback );
 	int errorHandler = lua_gettop( L );
 	lua_rawgeti( L, LUA_REGISTRYINDEX, root->ref );

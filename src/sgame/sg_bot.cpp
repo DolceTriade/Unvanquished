@@ -25,6 +25,8 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 #include "common/Common.h"
 #include "lua/BotBehavior.h"
+#include "lua/Interpreter.h"
+#include "botlib/bot_local.h"
 #include "sg_bot_parse.h"
 #include "sg_bot_trace.h"
 #include "sg_bot_util.h"
@@ -585,6 +587,61 @@ Bot Thinks
 
 static Cvar::Cvar<float> g_bot_jetpackTimeout("g_bot_jetpackTimeout", "time in milliseconds until a jetpack flight is aborted", Cvar::NONE, 10000);
 
+static AINodeStatus_t BotRunBehaviorOrNavcon( gentity_t *self, usercmd_t *botCmdBuffer,
+							     botNavCmd_t *navCmd )
+{
+	// Keep every bot behavior from leaving an unarmed human without a rifle.
+	AINodeStatus_t status = BotEnsureWeapon( self );
+	const bool canRunBehavior = status == STATUS_SUCCESS;
+	bool runBehavior = canRunBehavior;
+	const char *navconHandler = G_BotNavconHandler( self->s.number );
+	if ( navconHandler )
+	{
+		runBehavior = false;
+		glm::vec3 start, finish;
+		bool atExit = false;
+		if ( G_BotNavconInfo( self->s.number, start, finish, atExit ) )
+		{
+			status = static_cast<AINodeStatus_t>( Lua::RunNavconHandler(
+				self, navconHandler, start, finish, atExit,
+				level.time - self->botMind->lastNavconTime ) );
+			if ( status == STATUS_SUCCESS || status == STATUS_FAILURE )
+			{
+				botCmdBuffer->forwardmove = 0;
+				botCmdBuffer->rightmove = 0;
+				botCmdBuffer->upmove = 0;
+				G_BotCompleteNavcon( self->s.number, status == STATUS_FAILURE );
+				if ( status == STATUS_FAILURE )
+				{
+					// Refresh the route, then let the behavior tree handle the failed
+					// link while native off-mesh traversal remains available.
+					if ( self->botMind->goal.isValid() )
+					{
+						botRouteTarget_t routeTarget;
+						botTarget_t const& routeGoal = self->botMind->navGoal().isValid()
+							? self->botMind->navGoal() : self->botMind->goal;
+						BotTargetToRouteTarget( self, routeGoal, &routeTarget );
+						G_BotUpdatePath( self->s.number, &routeTarget, navCmd );
+					}
+					runBehavior = canRunBehavior;
+				}
+			}
+		}
+	}
+	else
+	{
+		Lua::ResetNavconHandler( self->s.number );
+	}
+
+	if ( runBehavior )
+	{
+		status = self->botMind->behaviorTree->run(
+			self, ( AIGenericNode_t * ) self->botMind->behaviorTree );
+	}
+
+	return status;
+}
+
 void G_BotThink( gentity_t *self )
 {
 	char buf[MAX_STRING_CHARS];
@@ -656,12 +713,7 @@ void G_BotThink( gentity_t *self )
 	}
 
 	self->botMind->willSprint( false ); //let the BT decide that
-	// Keep every bot behavior from leaving an unarmed human without a rifle.
-	AINodeStatus_t status = BotEnsureWeapon( self );
-	if ( status == STATUS_SUCCESS )
-	{
-		status = self->botMind->behaviorTree->run( self, ( AIGenericNode_t * ) self->botMind->behaviorTree );
-	}
+	AINodeStatus_t status = BotRunBehaviorOrNavcon( self, botCmdBuffer, &self->botMind->m_nav );
 
 	self->botMind->lastThink = level.time;
 
@@ -848,6 +900,67 @@ bool G_BotInit()
 	return true;
 }
 
+void G_BotLoadNavconLua()
+{
+	std::string mapName = Cvar::GetValue( "mapname" );
+	std::string path = Str::Format( "maps/%s-navcons.lua", mapName );
+	fileHandle_t file;
+	int length = BG_FOpenGameOrPakPath( path, file );
+	if ( length < 0 )
+	{
+		return;
+	}
+	trap_FS_FCloseFile( file );
+	if ( !Lua::ExecScript( path ) )
+	{
+		Log::Warn( "Failed to load navcon Lua file '%s'", path );
+	}
+}
+
+bool G_BotReloadNavcons()
+{
+	std::string mapName = Cvar::GetValue( "mapname" );
+	std::string path = Str::Format( "maps/%s-navcons.lua", mapName );
+	fileHandle_t file;
+	int length = BG_FOpenGameOrPakPath( path, file );
+	if ( length < 0 )
+	{
+		Log::Warn( "No navcon Lua file found at '%s'", path );
+		return false;
+	}
+	trap_FS_FCloseFile( file );
+
+	for ( int i = 0; i < MAX_CLIENTS; ++i )
+	{
+		Lua::ResetNavconHandler( i );
+	}
+	lua_State *state = Lua::State();
+	if ( !state )
+	{
+		return false;
+	}
+	for ( int i = 0; i < numNavData; ++i )
+	{
+		const OffMeshConnections &connections = BotNavData[ i ].process.con;
+		for ( int j = 0; j < connections.offMeshConCount; ++j )
+		{
+			const std::string &name = connections.luaFunctions[ j ];
+			if ( !name.empty() )
+			{
+				lua_pushnil( state );
+				lua_setglobal( state, name.c_str() );
+			}
+		}
+	}
+	if ( !Lua::ExecScript( path ) )
+	{
+		Log::Warn( "Failed to reload navcon Lua file '%s'", path );
+		return false;
+	}
+	Log::Notice( "Reloaded navcon Lua file '%s'", path );
+	return true;
+}
+
 void G_BotCleanup()
 {
 	G_BotDelAllBots();
@@ -856,6 +969,10 @@ void G_BotCleanup()
 
 	FreeTreeList( &treeList );
 	G_BotNavCleanup();
+	for ( int i = 0; i < MAX_CLIENTS; ++i )
+	{
+		Lua::ResetNavconHandler( i );
+	}
 }
 
 // add or remove bots to match team size targets set by 'bot fill' command

@@ -420,6 +420,7 @@ void G_BotNavInit( int generateNeeded )
 
 	navMeshLoaded = navMeshStatus_t::LOADED;
 	BotAddSavedObstacles();
+	G_BotLoadNavconLua();
 }
 
 void G_BotNavCleanup()
