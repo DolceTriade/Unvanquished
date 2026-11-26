@@ -6600,6 +6600,9 @@ bool G_admin_bot( gentity_t *ent )
 
 bool G_admin_listbots( gentity_t *ent )
 {
+	const Cmd::Args& args = trap_Args();
+	const bool hasFilter = args.Argc() > 1;
+	const std::string filter = hasFilter ? Str::ToLower( args.Argv( 1 ) ) : "";
 	ADMP( va( "%s %d", QQ( N_( "^3listbots:^* $1$ bots in game:") ), level.numPlayingBots ) );
 	ADMP( QQ( N_( "Slot Name Team [b=behavior g=goal s=skill ss=skillset]" ) ) );
 	ADMBP_begin();
@@ -6609,7 +6612,12 @@ bool G_admin_listbots( gentity_t *ent )
 		{
 			continue;
 		}
-		ADMBP( va( "%i %s", i, G_BotToString( &g_entities[ i ] ).c_str() ) );
+		std::string bot = G_BotToString( &g_entities[ i ] );
+		if ( hasFilter && Str::ToLower( bot ).find( filter ) == std::string::npos )
+		{
+			continue;
+		}
+		ADMBP( va( "%i %s", i, bot.c_str() ) );
 	}
 	ADMBP_end();
 	return true;
