@@ -35,6 +35,226 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 #include "bot_local.h"
 #include "sgame/sg_local.h"
 
+#include <unordered_map>
+
+static Cvar::Cvar<float> g_bot_trafficCost(
+	"g_bot_trafficCost", "Same-team traffic avoidance cost for bot route searches (positive values; 0 disables)",
+	Cvar::NONE, 25.0f );
+
+namespace
+{
+constexpr int TRAFFIC_REPLAN_INTERVAL = 2000;
+constexpr float TRAFFIC_RADIUS = 256.0f;
+constexpr float TRAFFIC_VERTICAL_RANGE = 96.0f;
+using TrafficCosts = std::unordered_map<dtPolyRef, float>;
+
+struct TrafficSnapshot
+{
+	TrafficCosts total;
+	std::array<TrafficCosts, MAX_CLIENTS> perBot;
+};
+
+TrafficSnapshot trafficSnapshots[MAX_NAV_DATA][NUM_TEAMS];
+
+float TeammateTraffic( const TrafficSnapshot &snapshot, int clientNum, dtPolyRef ref )
+{
+	const auto total = snapshot.total.find( ref );
+	if ( total == snapshot.total.end() )
+	{
+		return 0.0f;
+	}
+	const auto &ownCosts = snapshot.perBot[clientNum];
+	const auto own = ownCosts.find( ref );
+	return total->second - ( own == ownCosts.end() ? 0.0f : own->second );
+}
+
+class TrafficQueryFilter final : public dtQueryFilter
+{
+public:
+	TrafficQueryFilter( const dtQueryFilter &base, const TrafficSnapshot &snapshot, int clientNum, float strength )
+		: dtQueryFilter( base ), snapshot( snapshot ), clientNum( clientNum ), strength( strength ) {}
+
+	float getCost( const float *pa, const float *pb,
+	                const dtPolyRef prevRef, const dtMeshTile *prevTile, const dtPoly *prevPoly,
+	                const dtPolyRef curRef, const dtMeshTile *curTile, const dtPoly *curPoly,
+	                const dtPolyRef nextRef, const dtMeshTile *nextTile, const dtPoly *nextPoly ) const override
+	{
+		const float base = dtQueryFilter::getCost( pa, pb, prevRef, prevTile, prevPoly,
+		                                           curRef, curTile, curPoly, nextRef, nextTile, nextPoly );
+		return base * ( 1.0f + strength * TeammateTraffic( snapshot, clientNum, curRef ) );
+	}
+
+private:
+	const TrafficSnapshot &snapshot;
+	int clientNum;
+	float strength;
+};
+
+const TrafficSnapshot &GetTrafficSnapshot( const Bot_t *bot )
+{
+	const int team = g_entities[bot->clientNum].client->pers.team;
+	return trafficSnapshots[bot->nav - BotNavData][team];
+}
+
+void BuildTrafficSnapshotsForMesh( int navIndex )
+{
+	const NavData_t &nav = BotNavData[navIndex];
+	auto &snapshots = trafficSnapshots[navIndex];
+	for ( auto &snapshot : snapshots )
+	{
+		snapshot.total.clear();
+		for ( auto &ownCosts : snapshot.perBot )
+		{
+			ownCosts.clear();
+		}
+	}
+
+	const dtQueryFilter filter;
+	for ( int clientNum = 0; clientNum < level.maxclients; ++clientNum )
+	{
+		const gentity_t *ent = &g_entities[clientNum];
+		const gclient_t *client = ent->client;
+		if ( !ent->inuse || !client || !client->pers.isBot || client->pers.connected != CON_CONNECTED
+		  || client->pers.team == TEAM_NONE || client->ps.stats[ STAT_HEALTH ] <= 0 )
+		{
+			continue;
+		}
+
+		auto &snapshot = snapshots[client->pers.team];
+		auto &ownCosts = snapshot.perBot[clientNum];
+		// rVec converts game (x, y, z) to Detour (x, z, y).
+		const rVec position( VEC2GLM( client->ps.origin ) );
+		const rVec extents( TRAFFIC_RADIUS, TRAFFIC_VERTICAL_RANGE, TRAFFIC_RADIUS );
+		constexpr int MAX_LOCAL_POLYS = MAX_BOT_PATH;
+		dtPolyRef polys[ MAX_LOCAL_POLYS ];
+		int polyCount = 0;
+		if ( dtStatusFailed( nav.query->queryPolygons( position, extents, &filter,
+		                                                   polys, &polyCount, MAX_LOCAL_POLYS ) ) )
+		{
+			continue;
+		}
+		for ( int p = 0; p < polyCount; ++p )
+		{
+			const dtMeshTile *tile = nullptr;
+			const dtPoly *poly = nullptr;
+			if ( dtStatusFailed( nav.mesh->getTileAndPolyByRef( polys[ p ], &tile, &poly ) ) )
+			{
+				continue;
+			}
+			rVec center{};
+			for ( int v = 0; v < poly->vertCount; ++v )
+			{
+				VectorAdd( center, tile->verts + poly->verts[ v ] * 3, center );
+			}
+			VectorScale( center, 1.0f / poly->vertCount, center );
+			if ( fabsf( center[ 1 ] - position[ 1 ] ) > TRAFFIC_VERTICAL_RANGE )
+			{
+				continue;
+			}
+			const float distance = dtVdist2D( center, position );
+			if ( distance < TRAFFIC_RADIUS )
+			{
+				const float falloff = 1.0f - distance / TRAFFIC_RADIUS;
+				const float weight = falloff * falloff;
+				ownCosts.emplace( polys[ p ], weight );
+				snapshot.total[polys[ p ]] += weight;
+			}
+		}
+	}
+}
+}
+
+void G_BotBuildTrafficSnapshots()
+{
+	if ( g_bot_trafficCost.Get() <= 0.0f )
+	{
+		return;
+	}
+
+	for ( int navIndex = 0; navIndex < numNavData; ++navIndex )
+	{
+		BuildTrafficSnapshotsForMesh( navIndex );
+	}
+}
+
+void BotResetTrafficSnapshots()
+{
+	for ( auto &meshSnapshots : trafficSnapshots )
+	{
+		for ( auto &snapshot : meshSnapshots )
+		{
+			snapshot = {};
+		}
+	}
+}
+
+dtStatus BotFindPathWithTraffic( Bot_t *bot, dtPolyRef startRef, dtPolyRef endRef,
+	                             const rVec &start, const rVec &end, dtPolyRef *path,
+	                             int *pathCount, int maxPath )
+{
+	const float strength = g_bot_trafficCost.Get();
+	if ( strength <= 0.0f || startRef == endRef || !g_entities[bot->clientNum].client )
+	{
+		return bot->nav->query->findPath( startRef, endRef, start, end,
+		                                 &bot->filter, path, pathCount, maxPath );
+	}
+	const TrafficSnapshot &snapshot = GetTrafficSnapshot( bot );
+	if ( snapshot.total.empty() )
+	{
+		return bot->nav->query->findPath( startRef, endRef, start, end,
+		                                 &bot->filter, path, pathCount, maxPath );
+	}
+	TrafficQueryFilter trafficFilter( bot->filter, snapshot, bot->clientNum, strength );
+	dtStatus status = bot->nav->query->findPath( startRef, endRef, start, end,
+	                                            &trafficFilter, path, pathCount, maxPath );
+	const bool complete = !dtStatusFailed( status )
+	                   && !dtStatusDetail( status, DT_PARTIAL_RESULT )
+	                   && !dtStatusDetail( status, DT_BUFFER_TOO_SMALL )
+	                   && *pathCount > 0 && path[ *pathCount - 1 ] == endRef;
+	if ( complete )
+	{
+		return status;
+	}
+
+	// Congestion is advisory: retry with Detour's original area costs on every
+	// weighted-search failure or incomplete result before reporting route failure.
+	return bot->nav->query->findPath( startRef, endRef, start, end,
+	                                 &bot->filter, path, pathCount, maxPath );
+}
+
+bool BotShouldReplanForTraffic( Bot_t *bot )
+{
+	if ( !bot || !bot->nav || g_bot_trafficCost.Get() <= 0.0f
+	  || level.time < bot->trafficReplanTime )
+	{
+		return false;
+	}
+	bot->trafficReplanTime = level.time + TRAFFIC_REPLAN_INTERVAL + ( bot->clientNum * 37 ) % 500;
+
+	const gentity_t *self = &g_entities[ bot->clientNum ];
+	if ( !self->client || bot->corridor.getPathCount() <= 1 )
+	{
+		return false;
+	}
+
+	const dtPolyRef *path = bot->corridor.getPath();
+	const int pathCount = std::min( bot->corridor.getPathCount(), MAX_PATH_LOOKAHEAD );
+	const TrafficSnapshot &snapshot = GetTrafficSnapshot( bot );
+	for ( int p = 1; p < pathCount; ++p )
+	{
+		if ( !bot->nav->query->isValidPolyRef( path[ p ], &bot->filter ) )
+		{
+			break;
+		}
+		if ( TeammateTraffic( snapshot, bot->clientNum, path[ p ] ) > 0.0f )
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 /*
 ====================
 bot_local.cpp
@@ -283,7 +503,8 @@ bool FindRoute( Bot_t *bot, rVec s, botRouteTargetInternal rtarget, bool allowPa
 		}
 	}
 
-	status = bot->nav->query->findPath( startRef, endRef, start, end, &bot->filter, pathPolys, &pathNumPolys, MAX_BOT_PATH );
+	status = BotFindPathWithTraffic( bot, startRef, endRef, start, end,
+	                              pathPolys, &pathNumPolys, MAX_BOT_PATH );
 
 	AddRouteResult( bot, startRef, endRef, status );
 
@@ -292,7 +513,10 @@ bool FindRoute( Bot_t *bot, rVec s, botRouteTargetInternal rtarget, bool allowPa
 		return false;
 	}
 
-	if ( dtStatusDetail( status, DT_PARTIAL_RESULT ) && !allowPartial )
+	if ( pathNumPolys <= 0
+	  || ( !allowPartial && ( dtStatusDetail( status, DT_PARTIAL_RESULT )
+	                       || dtStatusDetail( status, DT_BUFFER_TOO_SMALL )
+	                       || pathPolys[ pathNumPolys - 1 ] != endRef ) ) )
 	{
 		return false;
 	}

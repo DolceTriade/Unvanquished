@@ -184,6 +184,7 @@ struct Bot_t
 	dtPathCorridor    corridor;
 	int               clientNum;
 	bool              needReplan;
+	int               trafficReplanTime;
 	// should be rVec cornerVerts[ MAX_CORNERS ]
 	float             cornerVerts[ MAX_CORNERS * 3 ];
 	unsigned char     cornerFlags[ MAX_CORNERS ];
@@ -231,4 +232,9 @@ bool         PointInPolyExtents( Bot_t *bot, dtPolyRef ref, rVec point, rVec ext
 bool         PointInPoly( Bot_t *bot, dtPolyRef ref, rVec point );
 bool         BotFindNearestPoly( Bot_t *bot, rVec coord, dtPolyRef *nearestPoly, rVec &nearPoint );
 bool         FindRoute( Bot_t *bot, rVec s, botRouteTargetInternal target, bool allowPartial );
+void         BotResetTrafficSnapshots();
+bool         BotShouldReplanForTraffic( Bot_t *bot );
+dtStatus     BotFindPathWithTraffic( Bot_t *bot, dtPolyRef startRef, dtPolyRef endRef,
+	                                 const rVec &start, const rVec &end, dtPolyRef *path,
+	                                 int *pathCount, int maxPath );
 #endif

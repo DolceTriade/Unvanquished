@@ -143,6 +143,7 @@ void G_BotSetNavMesh( gentity_t *ent )
 	bot.corridor.reset( 0, clearVec );
 	bot.clientNum = ent->num();
 	bot.needReplan = true;
+	bot.trafficReplanTime = 0;
 	bot.offMesh = false;
 	bot.failedNavconUntil = 0;
 	bot.failedNavconPoly = 0;
@@ -214,8 +215,8 @@ int G_BotFindRouteToPoints( int botClientNum, const botNavPoint_t *points, int c
 		rVec end( points[ i ].position );
 		dtPolyRef path[ MAX_BOT_PATH ];
 		int pathCount = 0;
-		dtStatus status = bot->nav->query->findPath(
-			startRef, endRef, start, end, &bot->filter, path, &pathCount, MAX_BOT_PATH );
+		dtStatus status = BotFindPathWithTraffic(
+			bot, startRef, endRef, start, end, path, &pathCount, MAX_BOT_PATH );
 		if ( dtStatusFailed( status ) || dtStatusDetail( status, DT_PARTIAL_RESULT )
 		  || dtStatusDetail( status, DT_BUFFER_TOO_SMALL ) || !pathCount
 		  || path[ pathCount - 1 ] != endRef )
@@ -399,6 +400,14 @@ void G_BotUpdatePath( int botClientNum, const botRouteTarget_t *target, botNavCm
 		if ( bot->needReplan && FindRoute( bot, spos, rtarget, false ) )
 		{
 			bot->needReplan = false;
+		}
+		else if ( !bot->needReplan
+		          && BotShouldReplanForTraffic( bot )
+		          && FindRoute( bot, spos, rtarget, false ) )
+		{
+			// Steering and off-mesh checks need the corners of the replacement corridor.
+			FindWaypoints( bot, bot->cornerVerts, bot->cornerFlags, bot->cornerPolys,
+			               &bot->numCorners, MAX_CORNERS );
 		}
 
 		cmd->havePath = !bot->needReplan;

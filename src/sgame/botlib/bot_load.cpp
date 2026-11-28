@@ -508,6 +508,7 @@ static navMeshStatus_t BotLoadNavMesh( int f, const NavgenConfig &config, const 
 
 void G_BotShutdownNav()
 {
+	BotResetTrafficSnapshots();
 	for ( int i = 0; i < numNavData; i++ )
 	{
 		NavData_t *nav = &BotNavData[ i ];

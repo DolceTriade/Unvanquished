@@ -129,6 +129,8 @@ if (BUILDING_ANY_GAMELOGIC)
 
     # Detour
     add_library(srclibs-detour EXCLUDE_FROM_ALL ${DETOURLIST})
+    # The game overrides dtQueryFilter::getCost for bot traffic. The definition changes the filter layout.
+    target_compile_definitions(srclibs-detour PUBLIC DT_VIRTUAL_QUERYFILTER)
     include_directories(${LIB_DIR}/recastnavigation/Detour/Include
                         ${LIB_DIR}/recastnavigation/DetourTileCache/Include
                         ${LIB_DIR}/recastnavigation/DebugUtils/Include

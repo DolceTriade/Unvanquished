@@ -2311,6 +2311,7 @@ void G_RunFrame( int levelTime )
 	level.previousTime = level.time;
 	level.time = levelTime;
 	level.matchTime = levelTime - level.startTime;
+	G_BotBuildTrafficSnapshots();
 	Lua::UpdateDataRequestStreams();
 
 	msec = level.time - level.previousTime;
