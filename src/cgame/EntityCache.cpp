@@ -112,16 +112,20 @@ static void UpdateEntity( refEntity_t& ent, const uint16_t id ) {
 	refEntity_t* current = &entities[id];
 	ent.active = true;
 
+	// For first person weapons, even slight changes are noticable and an epsilon of 0.01 causes jerkiness.
+	constexpr int viewModelFlags = RF_FIRST_PERSON | RF_DEPTHHACK;
+	const float transformEpsilon = ( ent.renderfx & viewModelFlags ) == viewModelFlags ? 0.0f : 0.01f;
+
 	bool update = memcmp( &ent, current, offsetof( refEntity_t, padding ) )
 		|| ent.tag != current->tag
 		|| !CompareAnimations( ent, *current )
 		|| !VectorCompareEpsilon( ent.dynamicLight, current->dynamicLight, 0.01f )
-		|| !VectorCompareEpsilon( ent.origin, current->origin, 0.01f )
+		|| !VectorCompareEpsilon( ent.origin, current->origin, transformEpsilon )
 		|| !VectorCompareEpsilon( ent.oldorigin, current->oldorigin, 0.01f )
 		|| !VectorCompareEpsilon( ent.boundsRotation, current->boundsRotation, 0.01f )
-		|| !VectorCompareEpsilon( ent.axis[0], current->axis[0], 0.01f )
-		|| !VectorCompareEpsilon( ent.axis[1], current->axis[1], 0.01f )
-		|| !VectorCompareEpsilon( ent.axis[2], current->axis[2], 0.01f )
+		|| !VectorCompareEpsilon( ent.axis[0], current->axis[0], transformEpsilon )
+		|| !VectorCompareEpsilon( ent.axis[1], current->axis[1], transformEpsilon )
+		|| !VectorCompareEpsilon( ent.axis[2], current->axis[2], transformEpsilon )
 		|| ent.shaderRGBA.Red()   != current->shaderRGBA.Red()
 		|| ent.shaderRGBA.Green() != current->shaderRGBA.Green()
 		|| ent.shaderRGBA.Blue()  != current->shaderRGBA.Blue()
