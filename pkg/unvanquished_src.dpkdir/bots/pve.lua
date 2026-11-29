@@ -34,6 +34,8 @@ local STATE = behavior_state.new_behavior("pve", {
     build_reposition_until = {},
     equip_retry_at = {},
     builder_overload_retry_at = {},
+    team_buildable_counts = {},
+    team_buildable_loss_until = {},
     spawn_evolve_attempt_time = {},
     tasks = {},
     boss_epoch = {},
@@ -43,6 +45,7 @@ local STATE = behavior_state.new_behavior("pve", {
     "build_retry_after", "build_reposition_until",
     "equip_retry_at",
     "builder_overload_retry_at",
+    "team_buildable_counts", "team_buildable_loss_until",
     "spawn_evolve_attempt_time", "tasks",
 })
 local SUPPLY = require("bots/resupply.lua").new(STATE.equip_retry_at)
@@ -51,12 +54,25 @@ local TASKS = task_runtime.new_runtime(STATE.tasks)
 
 local PVE_MAX_BUILDERS = 3
 local PVE_RECOVERY_RESPAWN_MS = 5000
-local PVE_BUILD_JITTER_MS = 5000
+local PVE_BUILD_OPENING_DELAY = {
+    home_builder = { 0, 2000 },
+    forward_builder = { 10000, 15000 },
+    roaming_builder = { 5000, 9000 },
+}
 local PVE_BUILD_FAILURE_BASE_DELAY_MS = 750
 local PVE_BUILD_FAILURE_MAX_DELAY_MS = 5000
 local PVE_BUILD_REPOSITION_THRESHOLD = 3
 local PVE_BUILD_REPOSITION_MS = 2000
 local PVE_HUMAN_BUILDER_SEARCH_MS = 4000
+local PVE_FORWARD_RADIUS_START = 300
+local PVE_FORWARD_RADIUS_STEP = 400
+local PVE_FORWARD_ENEMY_RANGE = 600
+local PVE_FORWARD_WIDEN_MS = 5000
+local PVE_FORWARD_RESET_MS = 20000
+local PVE_RADIUS_MIN = 500
+local PVE_RADIUS_MAX = 2500
+local PVE_RADIUS_RAMP_MS = 15 * 60 * 1000
+local PVE_STRUCTURE_LOSS_HOLD_MS = 60000
 local PVE_HUMAN_PRESSURE_RADIUS = 500
 local ALIEN_EVOLVE_TARGETS = common.ALIEN_EVOLVE_TARGETS
 local ALIEN_COMBAT_TARGETS = common.ALIEN_COMBAT_TARGETS
@@ -73,9 +89,15 @@ local function random_choice(options)
     return options[random(#options)]
 end
 
-local function jitter_offset(number, spawn_time)
-    local seed = (number or 0) * 1103 + (spawn_time or 0)
-    return seed % (PVE_BUILD_JITTER_MS + 1)
+local function opening_build_delay_active(number, now, spawn_time)
+    local window = PVE_BUILD_OPENING_DELAY[STATE.roles[number]]
+    if not window or not spawn_time then
+        return false
+    end
+
+    local seed = number * 1103 + spawn_time
+    local delay = window[1] + seed % (window[2] - window[1] + 1)
+    return now < spawn_time + delay
 end
 
 local function entity_is_alive(entity)
@@ -112,7 +134,7 @@ end
 
 local function clear_builder_assignment(number)
     STATE.builder_assignment[number] = nil
-    if STATE.roles[number] == "home_builder" or STATE.roles[number] == "forward_builder" then
+    if STATE.roles[number] == "home_builder" or STATE.roles[number] == "forward_builder" or STATE.roles[number] == "roaming_builder" then
         STATE.roles[number] = nil
     end
 end
@@ -438,6 +460,22 @@ local function choose_pve_buildable(team_name, team_snapshot)
     return nil
 end
 
+local function update_home_radius(team_key, team_snapshot, now)
+    local counts = team_snapshot and team_snapshot.buildables or {}
+    local total = 0
+    for _, count in pairs(counts) do total = total + count end
+    local previous = STATE.team_buildable_counts[team_key]
+    if previous and total < previous then
+        STATE.team_buildable_loss_until[team_key] = now + PVE_STRUCTURE_LOSS_HOLD_MS
+    end
+    STATE.team_buildable_counts[team_key] = total
+    if (STATE.team_buildable_loss_until[team_key] or 0) > now then
+        return PVE_RADIUS_MIN
+    end
+    return PVE_RADIUS_MIN + (PVE_RADIUS_MAX - PVE_RADIUS_MIN)
+        * math.max(0, math.min(1, now / PVE_RADIUS_RAMP_MS))
+end
+
 local function setting_enabled(name)
     local value = cache.cvar(name)
     return value ~= "0" and value ~= "off" and value ~= "false"
@@ -611,7 +649,7 @@ local function maybe_build(builder, selected_buildable, level, mind, number, ctx
     end
 
     if not recovering_main
-        and (level.time % (PVE_BUILD_JITTER_MS + 1)) < jitter_offset(number, mind.spawnTime) then
+        and opening_build_delay_active(number, level.time, mind.spawnTime) then
         return STATUS_FAILURE
     end
 
@@ -908,6 +946,20 @@ local function run_builder_task(task, state, ctx)
         return ctx:roam()
     end
 
+    local forward = state.role == "forward_builder"
+    local now = state.level.time
+    local contested = forward and state.enemy_visible and state.enemy and state.enemy.client
+        and (ctx:distanceToEntity(state.enemy) or math.huge) <= PVE_FORWARD_ENEMY_RANGE
+    local placement_blocked = (STATE.build_failures[state.number] or 0) >= PVE_BUILD_REPOSITION_THRESHOLD
+    if forward and (contested or placement_blocked) and now >= (task.widen_after or 0) then
+        task.forward_radius = math.min(PVE_RADIUS_MAX, (task.forward_radius or PVE_FORWARD_RADIUS_START) + PVE_FORWARD_RADIUS_STEP)
+        task.widen_after = now + PVE_FORWARD_WIDEN_MS
+    end
+    if forward and not contested and not placement_blocked and task.widen_after
+        and now >= task.widen_after + PVE_FORWARD_RESET_MS - PVE_FORWARD_WIDEN_MS then
+        task.forward_radius = nil
+    end
+
     local human = is_human(state.team)
     local has_builder_equipment = state.builder
     if not has_builder_equipment
@@ -954,28 +1006,33 @@ local function run_builder_task(task, state, ctx)
     task.search_until = nil
 
     local function builder_anchor()
+        if state.role == "roaming_builder" then return ctx:roam() end
         if state.role == "forward_builder" then
             local names = human and { "overmind" } or { "reactor" }
-            return roam_buildings(ctx, names, PVE_HUMAN_PRESSURE_RADIUS)
+            return roam_buildings(ctx, names, task.forward_radius or PVE_FORWARD_RADIUS_START)
         end
         local anchor = human and "reactor" or "overmind"
-        return ctx:roamInRadius(anchor, 1500)
+        return ctx:roamInRadius(anchor, state.home_radius)
     end
 
-    if build_reposition_active(state.number, state.level.time) then
+    if opening_build_delay_active(state.number, now, state.mind.spawnTime) then
+        return builder_anchor()
+    end
+
+    if not forward and build_reposition_active(state.number, now) then
         status = builder_anchor()
         if status ~= STATUS_FAILURE then
             return status
         end
     end
 
-    if has_builder_equipment then
+    if has_builder_equipment and not contested then
         status = maybe_build(has_builder_equipment, state.selected_buildable, state.level, state.mind, state.number, ctx)
         if status ~= STATUS_FAILURE then
             return status
         end
 
-        if human
+        if human and not forward
             and state.client.weapon == "ckit"
             and not human_repair_target(state.mind)
             and not ctx:canBuild(state.selected_buildable) then
@@ -1161,13 +1218,13 @@ local function assign_role(state)
             for other, assigned_team in pairs(STATE.builder_assignment) do
                 if other ~= number and assigned_team == state.team then other_builders = other_builders + 1 end
             end
-            role = other_builders == 0 and "home_builder" or "forward_builder"
+            role = other_builders == 0 and "home_builder" or (other_builders == 1 and "forward_builder" or "roaming_builder")
         end
         STATE.roles[number] = role
         return role
     end
 
-    if role == "home_builder" or role == "forward_builder" then
+    if role == "home_builder" or role == "forward_builder" or role == "roaming_builder" then
         role = nil
         STATE.roles[number] = nil
     end
@@ -1231,6 +1288,7 @@ return function(self, ctx)
         STATE.boss_epoch[team_key] = boss_epoch
     end
     local team_snapshot = cache.team(team)
+    local home_radius = update_home_radius(team_key, team_snapshot, level.time)
     local main = cache.main_buildable_name(team)
     local main_missing = main ~= nil and team_snapshot ~= nil and (team_snapshot.buildables[main] or 0) == 0
         and not cache.main_buildable_up(team, self.bot.mind)
@@ -1378,6 +1436,7 @@ return function(self, ctx)
         health_frac = health_frac,
         builder_elapsed = builder_elapsed,
         base_rush_score = base_rush_score,
+        home_radius = home_radius,
         mind = mind,
     }
 
