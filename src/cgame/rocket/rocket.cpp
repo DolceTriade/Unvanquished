@@ -354,8 +354,9 @@ private:
 
 void Rocket_Rocket_f()
 {
-	std::string action = CG_Argv(1);
-	Rocket_DocumentAction( action.c_str(), CG_Argv(2) );
+	std::string action = CG_Argv( 1 );
+	std::string target = CG_Argv( 2 );
+	Rocket_DocumentAction( target.c_str(), action.c_str() );
 }
 
 void Rocket_RocketDebug_f()
