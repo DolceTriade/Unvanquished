@@ -2286,13 +2286,19 @@ static void ClientThink_real( gentity_t *self )
 		ent = &g_entities[ trace.entityNum ];
 		bool activableTarget = G_PlayerCanActivateEntity( ent, static_cast<team_t>( client->pers.team ) );
 
+		// Calcualte the effective origin. If mins/maxs not set, then it won't affect the
+		// effective origin;
+		vec3_t tmp;
+		VectorAdd( ent->r.mins, ent->r.maxs, tmp );
+		VectorScale( tmp, 0.5f, tmp );
+		VectorAdd( tmp, ent->s.origin, tmp );
 		if ( trace.fraction < 1.0f &&
 		     activableTarget &&
-		     Distance( self->s.origin, ent->s.origin ) < range1 )
+		     Distance( self->s.origin, tmp ) < range1 )
 		{
 			if ( g_debugEntities.Get() > 1 )
 			{
-				Log::Debug("Calling entity->use for player facing %s", etos(ent));
+				Log::Notice("Calling entity->use for player facing %s", etos(ent));
 			}
 
 			ent->use( ent, self, self ); // other and activator are the same in this context
@@ -2308,7 +2314,7 @@ static void ClientThink_real( gentity_t *self )
 				{
 					if ( g_debugEntities.Get() > 1 )
 					{
-						Log::Debug("Calling entity->use after an area-search for %s", etos(ent));
+						Log::Notice("Calling entity->use after an area-search for %s", etos(ent));
 					}
 
 					ent->use( ent, self, self ); // other and activator are the same in this context
