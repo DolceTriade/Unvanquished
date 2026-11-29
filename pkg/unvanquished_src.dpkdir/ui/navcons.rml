@@ -1,0 +1,103 @@
+<rml>
+  <head>
+    <link type="text/rcss" href="/ui/shared/basics.rcss" />
+    <link type="text/rcss" href="/ui/shared/controls.rcss" />
+    <link type="text/rcss" href="/ui/shared/flat_loadout.rcss" />
+    <style>
+      .navcons .loadout { width: 48em; max-width: 94%; }
+      .navcons .content { display: block; }
+      .navcons .classes { display: flex; flex-wrap: wrap; margin: 0.4em 0 0.9em; }
+      .navcons .class-option { display: block; width: 50%; height: 2.5em; padding: 0.35em 0.45em; box-sizing: border-box; border: 1dp #83fff533; background-color: #10292c; color: #e6edf0; line-height: 1.7em; }
+      .navcons .class-option:hover { background-color: #164044; }
+      .navcons .class-actions { margin: 0.3em 0; }
+      .navcons input.checkbox { float: none; display: inline-block; vertical-align: middle; width: 1.55em; height: 1.55em; margin: 0 0.55em 0 0; }
+      .navcons .settings { display: block; margin: 0.7em 0; }
+      .navcons .setting-row { display: block; min-height: 2.6em; padding: 0.35em 0; border-bottom: 1dp #83fff522; }
+      .navcons .setting-label { display: inline-block; width: 10em; color: #e6edf0; }
+      .navcons input.text,
+      .navcons select { float: none; display: inline-block; width: 14em; margin: 0; }
+      .navcons input.checkbox { vertical-align: middle; }
+      .navcons .setting-row .checkbox-label { display: inline-block; }
+      .navcons .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; margin-top: 0.75em; }
+      .navcons .actions button { margin-left: 0.4em; }
+    </style>
+    <script>
+      local classes = { "builder", "builderupg", "level0", "level1", "level2", "level2upg", "levelfly", "level3", "level3upg", "level4", "human_naked", "human_light", "human_medium", "human_bsuit" }
+      function SelectedClasses(document)
+        local selected = ""
+        local count = 0
+        for _, name in ipairs(classes) do
+          if Element.As.ElementFormControlInput(document:GetElementById(name)).checked then
+            selected = selected .. " " .. name
+            count = count + 1
+          end
+        end
+        return selected, count
+      end
+      function SetAllClasses(document, checked)
+        for _, name in ipairs(classes) do
+          Element.As.ElementFormControlInput(document:GetElementById(name)).checked = checked
+        end
+      end
+      function CaptureStart(document)
+        local selected, count = SelectedClasses(document)
+        if count == 0 then Cmd.exec("echo Select at least one class navmesh") return end
+        local direction = Element.As.ElementFormControlInput(document:GetElementById("twoway")).checked and "twoway" or "oneway"
+        local kind = Element.As.ElementFormControlSelect(document:GetElementById("kind")).value
+        if kind == "lua" then kind = Element.As.ElementFormControlInput(document:GetElementById("handler")).value end
+        if kind == "" then Cmd.exec("echo Enter a Lua handler name") return end
+        local radius = Element.As.ElementFormControlInput(document:GetElementById("radius")).value
+        Cmd.exec("echo Capturing start for " .. count .. " selected class navmeshes; navconui start " .. direction .. " " .. radius .. " " .. kind .. selected)
+      end
+      function SaveSelected(document)
+        local selected, count = SelectedClasses(document)
+        if count == 0 then Cmd.exec("echo Select at least one class navmesh") return end
+        Cmd.exec("echo Saving navcons for " .. count .. " selected class navmeshes; navconui save" .. selected)
+      end
+      function NavconsKey(event, document)
+        if event.parameters["key_identifier"] == rmlui.key_identifier.ESCAPE then
+          document:Hide()
+          event:StopPropagation()
+        end
+      end
+    </script>
+  </head>
+  <body id="navcons" class="flat-loadout human navcons" onkeydown="NavconsKey(event, document)">
+    <div class="loadout-overlay"><div class="loadout">
+      <div class="header"><div class="title">Navcon editor</div><button class="close" onclick='Cmd.exec("rocket hide navcons")'>Hide</button></div>
+      <div class="content">
+      <div class="section">Class navmeshes</div>
+      <div class="class-actions">
+        <button onclick="SetAllClasses(document, true)">Select all</button>
+        <button onclick="SetAllClasses(document, false)">Deselect all</button>
+      </div>
+      <div class="classes">
+      <label class="class-option"><input class="checkbox" type="checkbox" checked="checked" id="builder" /> Builder</label>
+      <label class="class-option"><input class="checkbox" type="checkbox" checked="checked" id="builderupg" /> Builder upgraded</label>
+      <label class="class-option"><input class="checkbox" type="checkbox" checked="checked" id="level0" /> Level 0</label>
+      <label class="class-option"><input class="checkbox" type="checkbox" checked="checked" id="level1" /> Level 1</label>
+      <label class="class-option"><input class="checkbox" type="checkbox" checked="checked" id="level2" /> Level 2</label>
+      <label class="class-option"><input class="checkbox" type="checkbox" checked="checked" id="level2upg" /> Level 2 upgraded</label>
+      <label class="class-option"><input class="checkbox" type="checkbox" checked="checked" id="level3" /> Level 3</label>
+      <label class="class-option"><input class="checkbox" type="checkbox" checked="checked" id="level3upg" /> Level 3 upgraded</label>
+      <label class="class-option"><input class="checkbox" type="checkbox" checked="checked" id="level4" /> Level 4</label>
+      <label class="class-option"><input class="checkbox" type="checkbox" checked="checked" id="levelfly" /> Level flyer</label>
+      <label class="class-option"><input class="checkbox" type="checkbox" checked="checked" id="human_naked" /> Human naked</label>
+      <label class="class-option"><input class="checkbox" type="checkbox" checked="checked" id="human_light" /> Human light</label>
+      <label class="class-option"><input class="checkbox" type="checkbox" checked="checked" id="human_medium" /> Human medium</label>
+      <label class="class-option"><input class="checkbox" type="checkbox" checked="checked" id="human_bsuit" /> Human battlesuit</label>
+    </div>
+      <div class="settings">
+        <div class="setting-row"><label class="setting-label" for="radius">Radius</label><input class="text" id="radius" type="text" value="50" /></div>
+        <div class="setting-row"><label class="setting-label" for="kind">Connection type</label><select id="kind"><option value="walk">Walk</option><option value="jetpack">Jetpack</option><option value="lua">Lua handler</option></select></div>
+        <div class="setting-row"><span class="setting-label">Direction</span><label class="checkbox-label"><input class="checkbox" type="checkbox" id="twoway" /> Two way</label></div>
+        <div class="setting-row"><label class="setting-label" for="handler">Lua function</label><input class="text" id="handler" type="text" /></div>
+      </div>
+      <div class="actions"><button onclick='Cmd.exec("navconui cancel")'>Cancel pending</button>
+      <button onclick="CaptureStart(document)">Capture start</button>
+      <button onclick='Cmd.exec("echo Capturing end; navconui end")'>Capture end and add</button>
+      <button onclick="SaveSelected(document)">Save checked classes</button></div>
+      </div>
+    </div></div>
+  </body>
+</rml>

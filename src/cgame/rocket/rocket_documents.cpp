@@ -44,7 +44,7 @@ void Rocket_LoadDocument( const char *path )
 	Rml::ElementDocument* document = menuContext->LoadDocument( path );
 	Rml::ElementDocument* other;
 
-	if( document )
+	if ( document )
 	{
 		Rocket_SetDocumentScale( *document );
 		menuContext->PullDocumentToFront( document ); // Ensure any duplicates will be found first.

@@ -472,6 +472,148 @@ public:
 	}
 };
 
+struct BulkNavconStart
+{
+	NavData_t *nav;
+	rVec point;
+};
+
+static struct
+{
+	std::vector<BulkNavconStart> starts;
+	std::vector<NavData_t *> selected;
+	OffMeshConnection connection;
+	dtQueryFilter filter;
+	bool ready = false;
+} bulkNavcon;
+
+class NavconUiCmd: public Cmd::StaticCmd
+{
+public:
+	NavconUiCmd() : StaticCmd( "navconui", "add a navcon to selected class navmeshes" ) {}
+
+	void Run( const Cmd::Args &args ) const override
+	{
+		if ( args.Argc() < 2 )
+		{
+			Print( "Usage: navconui start <oneway|twoway> <radius> <walk|jetpack|luaFunction> <class...> | end | save <class...> | cancel" );
+			return;
+		}
+		const std::string action = args.Argv( 1 );
+		if ( action == "cancel" )
+		{
+			bulkNavcon = {};
+			return;
+		}
+		if ( action == "start" )
+		{
+			if ( args.Argc() < 6 )
+			{
+				Print( "navconui start requires direction, radius, type and at least one class" );
+				return;
+			}
+			float radius = 0;
+			if ( !Str::ToFloat( args.Argv( 3 ), radius ) || radius < 10 )
+			{
+				Print( "Navcon radius must be at least 10" );
+				return;
+			}
+			if ( Q_stricmp( args.Argv( 2 ).c_str(), "twoway" ) && Q_stricmp( args.Argv( 2 ).c_str(), "oneway" ) )
+			{
+				Print( "Navcon direction must be oneway or twoway" );
+				return;
+			}
+			OffMeshConnection connection{};
+			connection.radius = radius;
+			connection.area = DT_TILECACHE_WALKABLE_AREA;
+			connection.flag = POLYFLAGS_WALK;
+			connection.dir = !Q_stricmp( args.Argv( 2 ).c_str(), "twoway" ) ? 1 : 0;
+			const std::string type = args.Argv( 4 );
+			if ( type == "jetpack" ) connection.flag = POLYFLAGS_JETPACK;
+			else if ( type != "walk" ) connection.luaFunction = type;
+
+			G_BotNavInit( 0 );
+			bulkNavcon = {};
+			bulkNavcon.connection = connection;
+			for ( int a = 5; a < args.Argc(); ++a )
+			{
+				const std::string name = args.Argv( a );
+				for ( int i = 0; i < numNavData; ++i )
+				{
+					NavData_t *nav = &BotNavData[ i ];
+					if ( Q_stricmp( BG_Class( nav->species )->name, name.c_str() ) || !nav->query || !nav->cache ) continue;
+					bulkNavcon.selected.push_back( nav );
+					rVec point;
+					if ( GetPointPointedTo( nav, bulkNavcon.filter, point ) )
+					{
+						bulkNavcon.starts.push_back( { nav, point } );
+					}
+					else
+					{
+						Print( "Skipped %s: start endpoint is outside its navmesh", BG_Class( nav->species )->name );
+					}
+					break;
+				}
+			}
+			bulkNavcon.ready = !bulkNavcon.starts.empty();
+			Print( "Navcon start captured for %d selected meshes", int( bulkNavcon.starts.size() ) );
+			return;
+		}
+		if ( action == "save" )
+		{
+			G_BotNavInit( 0 );
+			int saved = 0;
+			for ( int a = 2; a < args.Argc(); ++a )
+			{
+				const std::string name = args.Argv( a );
+				for ( int i = 0; i < numNavData; ++i )
+				{
+					NavData_t *nav = &BotNavData[ i ];
+					if ( !Q_stricmp( BG_Class( nav->species )->name, name.c_str() ) )
+					{
+						BotSaveOffMeshConnections( nav );
+						++saved;
+						break;
+					}
+				}
+			}
+			Print( "Saved navcons for %d selected meshes", saved );
+			return;
+		}
+		if ( action == "end" && bulkNavcon.ready )
+		{
+			int added = 0;
+			for ( BulkNavconStart &entry : bulkNavcon.starts )
+			{
+				OffMeshConnection connection = bulkNavcon.connection;
+				connection.start = entry.point;
+				if ( !GetPointPointedTo( entry.nav, bulkNavcon.filter, connection.end ) )
+				{
+					Print( "Skipped %s: endpoint is outside its navmesh", BG_Class( entry.nav->species )->name );
+					continue;
+				}
+				if ( !entry.nav->process.con.addConnection( connection ) )
+				{
+					Print( "Skipped %s: navcon limit reached", BG_Class( entry.nav->species )->name );
+					continue;
+				}
+				rVec mins, maxs;
+				for ( int k = 0; k < 3; ++k ) std::tie( mins[k], maxs[k] ) = std::minmax( connection.start[k], connection.end[k] );
+				mins[1] -= 10; maxs[1] += 10;
+				dtCompressedTileRef refs[32]; int count = 0;
+				entry.nav->cache->queryTiles( mins, maxs, refs, &count, 32 );
+				for ( int k = 0; k < count; ++k ) entry.nav->cache->buildNavMeshTile( refs[k], entry.nav->mesh );
+				++added;
+			}
+			Print( "Added navcon to %d selected meshes (unsaved)", added );
+			bulkNavcon.starts.clear();
+			bulkNavcon.ready = false;
+			return;
+		}
+		Print( "No navcon start is pending" );
+	}
+};
+
 // return the navcon number and true if the targetPoint is at the navcon start,
 // false if it is at the end
 // return -1 and an unspecified boolean value if the targetPoint is at neither of them
@@ -685,6 +827,7 @@ void BotRegisterNavEdit()
 		static struct {
 			NaveditCmd navedit;
 			AddconCmd addcon;
+			NavconUiCmd navconui;
 			ViewconCmd viewcon;
 			DelconCmd delcon;
 			NavtestCmd navtest;
