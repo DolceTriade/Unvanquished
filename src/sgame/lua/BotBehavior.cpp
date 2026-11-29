@@ -884,6 +884,29 @@ GET_CTX_FUNC( baseRushScore, lua_pushnumber( L, BotGetBaseRushScore( ctx->self )
 
 #undef GET_CTX_FUNC
 
+static int Methodcrouch( lua_State *L, BotContext *ctx )
+{
+	if ( lua_gettop( L ) != 0 )
+	{
+		return luaL_error( L, "crouch expects no arguments" );
+	}
+	ctx->self->botMind->cmdBuffer.upmove = -127;
+	lua_pushinteger( L, STATUS_SUCCESS );
+	return 1;
+}
+
+static int MethodaimAt( lua_State *L, BotContext *ctx )
+{
+	vec3_t target;
+	if ( !Shared::Lua::CheckVec3( L, 1, target ) )
+	{
+		return luaL_error( L, "aimAt expects a position" );
+	}
+	BotAimAtLocation( ctx->self, VEC2GLM( target ) );
+	lua_pushinteger( L, STATUS_SUCCESS );
+	return 1;
+}
+
 DEFINE_BOT_ACTION_METHOD( stayHere, BotActionStayHere, 1, 1 )
 DEFINE_BOT_ACTION_METHOD( strafeDodge, BotActionStrafeDodge, 0, 0 )
 DEFINE_BOT_ACTION_METHOD( suicide, BotActionSuicide, 0, 0 )
@@ -894,6 +917,7 @@ DEFINE_BOT_ACTION_METHOD( teleport, BotActionTeleport, 3, 3 )
 RegType<BotContext> BotContextMethods[] =
 {
 	{ "activateUpgrade", MethodactivateUpgrade },
+	{ "aimAt", MethodaimAt },
 	{ "aimAtGoal", MethodaimAtGoal },
 	{ "alternateStrafe", MethodalternateStrafe },
 	{ "blackboardNoteTransient", MethodblackboardNoteTransient },
@@ -907,6 +931,7 @@ RegType<BotContext> BotContextMethods[] =
 	{ "changeBehavior", MethodchangeBehavior },
 	{ "changeGoal", MethodchangeGoal },
 	{ "classDodge", MethodclassDodge },
+	{ "crouch", Methodcrouch },
 	{ "abandonEnemy", MethodabandonEnemy },
 	{ "deactivateUpgrade", MethoddeactivateUpgrade },
 	{ "equip", Methodequip },
