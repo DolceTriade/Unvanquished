@@ -1098,9 +1098,8 @@ AINodeStatus_t BotActionFight( gentity_t *self, AIGenericNode_t *node )
 		couldChangeToPrimary = BG_GetPlayerWeapon( &self->client->ps ) == WP_BLASTER && primaryWeapon != WP_HBUILD && !WeaponIsEmpty( primaryWeapon, &self->client->ps );
 	}
 
-	// Advanced dragoons can damage buildables with their barbs at range. Hold
-	// position and use that attack while it is available instead of walking
-	// into claw range and switching to a melee attack.
+	// Advanced dragoons can damage buildables with their barbs at range. Strafe
+	// while firing instead of standing in the target's line of fire.
 	if ( G_Team( self ) == TEAM_ALIENS
 			&& self->client->ps.stats[ STAT_CLASS ] == PCL_ALIEN_LEVEL3_UPG
 			&& self->botMind->goal.targetsValidEntity()
@@ -1110,7 +1109,7 @@ AINodeStatus_t BotActionFight( gentity_t *self, AIGenericNode_t *node )
 			&& DistanceToGoalSquared( self ) <= Square( 900.0f ) )
 	{
 		BotAimAtEnemy( self );
-		BotStandStill( self );
+		BotStrafeDodge( self );
 		BotFireWeaponAI( self );
 		return STATUS_RUNNING;
 	}
@@ -1135,7 +1134,7 @@ AINodeStatus_t BotActionFight( gentity_t *self, AIGenericNode_t *node )
 			}
 
 			BotAimAtEnemy( self );
-			BotStandStill( self );
+			BotStrafeDodge( self );
 			BotFireWeaponAI( self );
 			return STATUS_RUNNING;
 		}
