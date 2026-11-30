@@ -2007,7 +2007,10 @@ bool G_BuildIfValid( gentity_t *ent, buildable_t buildable )
 
 	if ( reason == IBE_NONE )
 	{
-		if ( g_instantBuilding.Get() )
+		// The first main structure must be built immediately so the team can
+		// start progressing even when the builder has queued other structures.
+		if ( g_instantBuilding.Get() ||
+		     ( BG_IsMainStructure( buildable ) && !G_MainBuildable( BG_Buildable( buildable )->team ) ) )
 		{
 			SpawnBuildable( ent, buildable, VEC2GLM(origin), normal, ent->s.apos.trBase, groundEntNum );
 			G_SpendBudget( BG_Buildable( buildable )->team, BG_Buildable( buildable )->buildPoints );
