@@ -1,5 +1,6 @@
 #include "common/Common.h"
 #include "HealthComponent.h"
+#include "SpikerComponent.h"
 #include "math.h"
 
 #include <cmath>
@@ -75,6 +76,7 @@ void HealthComponent::HandleHeal(float amount, gentity_t* /*source*/) {
 
 void HealthComponent::HandleDamage(float amount, gentity_t* source, Util::optional<glm::vec3> location,
 Util::optional<glm::vec3> direction, int flags, meansOfDeath_t meansOfDeath) {
+	if (auto* spiker = entity.Get<SpikerComponent>(); spiker && !spiker->CanTakeDamage()) return;
 	if (health <= 0.0f) return;
 	if (amount <= 0.0f) return;
 

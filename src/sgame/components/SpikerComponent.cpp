@@ -7,21 +7,11 @@ static Log::Logger logger("sgame.spiker");
 
 /** Delay between shots. */
 constexpr int   COOLDOWN = 5000;
-/** Shoot prematurely whenever this much damage is expected. */
-constexpr float DAMAGE_THRESHOLD = 60.0f;
-/** Total number of missiles to shoot. Some might be skipped if they endanger allies.
- *  Actual values is +/- MISSILEROWS. */
-constexpr int   MISSILES = 26;
-/** Number of rows from which to launch spikes. */
-constexpr int   MISSILEROWS = 4;
 /** An estimate on how far away spikes are still relevant, used to upper bound computations.
     Satisfies SPIKE_RANGE * attrs->speed = attrs->lifetime (if you use correct units) */
 constexpr float SPIKE_RANGE = 500.0f;
 /** Bounding box scaling factor Used to improve friendly fire prevention. */
 constexpr float SAFETY_TRACE_INFLATION = 3.0f;
-/** Maximum angle added to or substracted rom the 180° radius of damage, in positive degrees. */
-constexpr float GRAVITY_COMPENSATION_ANGLE = 25.0f;
-
 SpikerComponent::SpikerComponent(
 	Entity &entity, AlienBuildableComponent &r_AlienBuildableComponent)
 	: SpikerComponentBase(entity, r_AlienBuildableComponent)
@@ -29,128 +19,121 @@ SpikerComponent::SpikerComponent(
 	, restUntil(0)
 	, lastExpectedDamage(0.0f)
 	, lastSensing(false)
-	, gravityCompensation(0) {
-	SetGravityCompensation();
+	, shrinkAt(0)
+	, raised(false)
+	, fireAt(0) {
+	SetRaised(false, false);
 	RegisterSlowThinker();
 }
 
-void SpikerComponent::HandleDamage(float /*amount*/, gentity_t* /*source*/, Util::optional<glm::vec3> /*location*/,
+void SpikerComponent::HandleDamage(float amount, gentity_t* /*source*/, Util::optional<glm::vec3> /*location*/,
                                    Util::optional<glm::vec3> /*direction*/, int /*flags*/, meansOfDeath_t /*meansOfDeath*/) {
+	// Target acquisition and firing are handled by Think so damage cannot bypass the raise cycle.
+	if (amount > 0.0f && raised) {
+		shrinkAt = level.time + 5000;
+	}
+}
+
+bool SpikerComponent::CanTakeDamage() {
+	return GetAlienBuildableComponent().GetBuildableComponent().GetState() == BuildableComponent::CONSTRUCTING || raised;
+}
+
+void SpikerComponent::Think(int /*timeDelta*/) {
 	if (!GetAlienBuildableComponent().GetBuildableComponent().Active()) {
 		return;
 	}
-
-	// Shoot if there is a viable target.
-	if (lastExpectedDamage > 0.0f) {
-		logger.Verbose("Spiker #%i was hurt while an enemy is close enough to also get hurt, so "
-			"go eye for an eye.", entity.oldEnt->num());
-
+	auto targets = FindTargets();
+	if (targets.empty()) {
+		// SpawnBuildable sets the construct animation after component construction. Once
+		// construction ends, start shrinking unless power-down is already active.
+		int animation = entity.oldEnt->s.legsAnim & ~(ANIM_FORCEBIT | ANIM_TOGGLEBIT);
+		if (!raised && animation != BANIM_POWERDOWN) {
+			SetRaised(false, true);
+		}
+		lastExpectedDamage = 0.0f;
+		lastSensing = false;
+		if (raised && shrinkAt == 0) {
+			shrinkAt = level.time + 5000;
+		}
+		if (raised && shrinkAt && level.time >= shrinkAt) {
+			SetRaised(false, true);
+		}
+		return;
+	}
+	if (shrinkAt && level.time >= shrinkAt) {
+		shrinkAt = 0;
+	}
+	if (!raised) {
+		SetRaised(true, true);
+		fireAt = level.time + 500;
+	}
+	if (level.time >= fireAt && level.time >= restUntil) {
 		Fire();
 	}
 }
 
-void SpikerComponent::SetGravityCompensation() {
-	glm::vec3 dorsal = glm::normalize( VEC2GLM( entity.oldEnt->s.origin2  ));
-	glm::vec3 upwards = { 0.0f, 0.0f, 1.0f };
-	float uprightness = glm::dot( dorsal, upwards );
-	// A negative value means the Spiker's radius of damage increases.
-	gravityCompensation = -uprightness * sinf(DEG2RAD(0.5f * GRAVITY_COMPENSATION_ANGLE));
+std::vector<gentity_t*> SpikerComponent::FindTargets() {
+	std::vector<gentity_t*> targets;
+	ForEntities<HealthComponent>([&](Entity& other, HealthComponent& health) {
+		if (G_Team(other.oldEnt) == TEAM_NONE || G_OnSameTeam(entity.oldEnt, other.oldEnt) ||
+			(other.oldEnt->flags & FL_NOTARGET) || !health.Alive() || other.Get<BuildableComponent>() ||
+			G_Distance(entity.oldEnt, other.oldEnt) > SPIKE_RANGE || !G_LineOfSight(entity.oldEnt, other.oldEnt)) {
+			return;
+		}
+		targets.push_back(other.oldEnt);
+	});
+	std::sort(targets.begin(), targets.end(), [&](gentity_t* a, gentity_t* b) { return G_Distance(entity.oldEnt, a) < G_Distance(entity.oldEnt, b); });
+	return targets;
 }
 
-void SpikerComponent::Think(int /*timeDelta*/) {
-	// Don't act if recovering from shot or disabled.
-	if (!GetAlienBuildableComponent().GetBuildableComponent().Active() || level.time < restUntil) {
-		lastExpectedDamage = 0.0f;
-		lastSensing = false;
-
-		return;
+glm::vec3 SpikerComponent::AimDirection(gentity_t* target) {
+	const missileAttributes_t* missile = BG_Missile(MIS_SPIKER);
+	glm::vec3 start = VEC2GLM(entity.oldEnt->s.origin);
+	glm::vec3 targetPoint = VEC2GLM(target->s.origin) +
+		0.5f * (VEC2GLM(target->r.mins) + VEC2GLM(target->r.maxs));
+	glm::vec3 targetVelocity(0.0f);
+	if (target->client) {
+		targetVelocity = VEC2GLM(target->client->ps.velocity);
+	} else if (target->s.pos.trType == trType_t::TR_LINEAR) {
+		targetVelocity = VEC2GLM(target->s.pos.trDelta);
+	}
+	if (missile->speed <= 0) {
+		return glm::normalize(targetPoint - start);
 	}
 
-	float expectedDamage = 0.0f;
-	bool  sensing = false;
-
-	// Calculate expected damage to decide on the best moment to shoot.
-	ForEntities<HealthComponent>([&](Entity& other, HealthComponent& healthComponent) {
-		if (G_Team(other.oldEnt) == TEAM_NONE)                            return;
-		if (G_OnSameTeam(entity.oldEnt, other.oldEnt))                    return;
-		if ((other.oldEnt->flags & FL_NOTARGET))                          return;
-		if (!healthComponent.Alive())                                     return;
-		if (G_Distance(entity.oldEnt, other.oldEnt) > SPIKE_RANGE)        return;
-		if (other.Get<BuildableComponent>())                              return;
-		if (!G_LineOfSight(entity.oldEnt, other.oldEnt))                  return;
-
-		glm::vec3 dorsal    = VEC2GLM( entity.oldEnt->s.origin2 );
-		glm::vec3 toTarget  = VEC2GLM( other.oldEnt->s.origin ) - VEC2GLM( entity.oldEnt->s.origin );
-		glm::vec3 otherMins = VEC2GLM( other.oldEnt->r.mins );
-		glm::vec3 otherMaxs = VEC2GLM( other.oldEnt->r.maxs );
-
-		// With a straight shot, only entities in the spiker's upper hemisphere can be hit.
-		// Since the spikes obey gravity, increase or decrease this radius of damage by up to
-		// GRAVITY_COMPENSATION_ANGLE degrees depending on the spiker's orientation.
-		if (glm::dot( glm::normalize( toTarget  ), dorsal) < gravityCompensation) return;
-
-		// Approximate average damage the entity would receive from spikes.
-		const missileAttributes_t* ma = BG_Missile(MIS_SPIKER);
-		float spikeDamage  = ma->damage;
-		float distance     = glm::length( toTarget );
-		float bboxDiameter = glm::length( otherMins ) + glm::length( otherMaxs );
-		float bboxEdge     = (1.0f / M_ROOT3) * bboxDiameter; // Assumes a cube.
-		float hitEdge      = bboxEdge + ((1.0f / M_ROOT3) * ma->size); // Add half missile edge.
-		float hitArea      = hitEdge * hitEdge; // Approximate area resulting in a hit.
-		float effectArea   = 2.0f * M_PI * distance * distance; // Area of a half sphere.
-		float damage       = (hitArea / effectArea) * (float)MISSILES * spikeDamage;
-
-		// Sum up expected damage for all targets, regardless of whether they are in sense range.
-		expectedDamage += damage;
-
-		// Start sensing (frequent search for best moment to shoot) as soon as an enemy that can be
-		// damaged is close enough. Note that the Spiker will shoot eventually after it started
-		// sensing, and then returns to a less alert state.
-		if (distance < SPIKER_SENSE_RANGE && !sensing) {
-			sensing = true;
-
-			if (!lastSensing) {
-				logger.Verbose("Spiker #%i now senses an enemy and will check more frequently for "
-					"the best moment to shoot.", entity.oldEnt->num());
-
-				RegisterFastThinker();
-			}
+	float maxTime = missile->lifetime > 0 ? missile->lifetime * 0.001f : 2.0f;
+	float flightTime = std::min(glm::length(targetPoint - start) / missile->speed, maxTime);
+	glm::vec3 aimPoint = targetPoint;
+	for (int i = 0; i < 6; ++i) {
+		aimPoint = targetPoint + targetVelocity * flightTime;
+		if (missile->trajectoryType == trType_t::TR_GRAVITY) {
+			aimPoint.z += 0.5f * DEFAULT_GRAVITY * flightTime * flightTime;
 		}
-	});
+		flightTime = std::min(glm::length(aimPoint - start) / missile->speed, maxTime);
+	}
+	return glm::normalize(aimPoint - start);
+}
 
-	bool senseLost = lastSensing && !sensing;
-
-	if (sensing || senseLost) {
-		bool lessDamage = (expectedDamage <= lastExpectedDamage);
-		bool enoughDamage = (expectedDamage >= DAMAGE_THRESHOLD);
-
-		if (sensing) {
-			logger.Verbose("Spiker #%i senses an enemy and expects to do %.1f damage.%s%s",
-				entity.oldEnt->num(), expectedDamage, (lessDamage && !enoughDamage)
-				? " This has not increased, so it's time to shoot." : "", enoughDamage ?
-				" This is already enough, shoot now." : "");
+void SpikerComponent::SetRaised(bool value, bool animate) {
+	gentity_t* self = entity.oldEnt;
+	BG_BuildableBoundingBox(BA_A_SPIKER, self->r.mins, self->r.maxs);
+	if (!value) {
+		self->r.maxs[2] = (int)(self->r.maxs[2] * BARRICADE_SHRINKPROP);
+		self->r.contents = 0;
+		if (animate) {
+			G_SetBuildableAnim(self, BANIM_POWERDOWN, true);
+			G_SetIdleBuildableAnim(self, BANIM_IDLE_UNPOWERED);
 		}
-
-		if (senseLost) {
-			logger.Verbose("Spiker #%i lost track of all enemies after expecting to do %.1f damage."
-				" This makes the spiker angry, so it will shoot anyway.",
-				entity.oldEnt->num(), lastExpectedDamage);
-		}
-
-		// Shoot when
-		// - a threshold was reached by the expected damage, implying a very close enemy,
-		// - the expected damage has decreased, witnessing a recent local maximum, or
-		// - whenever all viable targets have left the sense range.
-		// The first trigger plays around the delay in sensing a local maximum and in having the
-		// spikes travel towards their destination.
-		// The last trigger guarantees that the spiker always shoots eventually after sensing.
-		if (enoughDamage || (sensing && lessDamage) || senseLost) {
-			Fire();
+		shrinkAt = 0;
+	} else {
+		self->r.contents = CONTENTS_BODY;
+		if (animate) {
+			G_SetBuildableAnim(self, BANIM_POWERUP, true);
+			G_SetIdleBuildableAnim(self, BANIM_IDLE1);
 		}
 	}
-
-	lastExpectedDamage = expectedDamage;
-	lastSensing = sensing;
+	trap_LinkEntity(self);
+	raised = value;
 }
 
 // TODO: Use a proper trajectory trace, once available, to ensure friendly buildables are never hit.
@@ -178,81 +161,51 @@ bool SpikerComponent::SafeToShoot(glm::vec3 direction) {
 }
 
 bool SpikerComponent::Fire() {
-	gentity_t *self = entity.oldEnt;
-	// Check if still resting.
-	if (restUntil > level.time) {
-		logger.Verbose("Spiker #%i wanted to fire but wasn't ready.", entity.oldEnt->num());
-
+	gentity_t* self = entity.oldEnt;
+	if (level.time < restUntil || SPIKER_MISSILES <= 0) {
 		return false;
-	} else {
-		logger.Verbose("Spiker #%i is firing!", entity.oldEnt->num());
 	}
 
-	// Play shooting animation.
-	G_SetBuildableAnim(self, BANIM_ATTACK1, false);
-	GetBuildableComponent().ProtectAnimation(5000);
-
-	// TODO: Add a particle effect.
-	//G_AddEvent(self, EV_ALIEN_SPIKER, DirToByte(self->s.origin2));
-
-	// Calculate total perimeter of all spike rows to allow for a more even spike distribution.
-	// A "row" is a group of missile launch directions with a common base altitude (angle measured
-	// from the Spiker's horizon to its zenith) which is slightly adjusted for each new missile in
-	// the row (at most halfway to the base altitude of a neighbouring row).
-	float totalPerimeter = 0.0f;
-	for (int row = 0; row < MISSILEROWS; row++) {
-		float rowAltitude = (((float)row + 0.5f) * M_PI_2) / (float)MISSILEROWS;
-		float rowPerimeter = 2.0f * M_PI * cosf(rowAltitude);
-		totalPerimeter += rowPerimeter;
-	}
-
-	// TODO: Use new vector library.
-	vec3_t dir, zenith, rotAxis;
-
-	// As rotation axis for setting the altitude, any vector perpendicular to the zenith works.
-	VectorCopy(self->s.origin2, zenith);
-	PerpendicularVector(rotAxis, zenith);
-
-	// Distribute and launch missiles.
-	for (int row = 0; row < MISSILEROWS; row++) {
-		// Set the base altitude and get the perimeter for the current row.
-		float rowAltitude = (((float)row + 0.5f) * M_PI_2) / (float)MISSILEROWS;
-		float rowPerimeter = 2.0f * M_PI * cosf(rowAltitude);
-
-		// Attempt to distribute spikes with equal expected angular distance on all rows.
-		int spikes = (int)round(((float)MISSILES * rowPerimeter) / totalPerimeter);
-
-		// Launch missiles in the current row.
-		for (int spike = 0; spike < spikes; spike++) {
-			float spikeAltitude = rowAltitude + (0.5f * BG_crandom() * M_PI_2 / (float)MISSILEROWS);
-			float spikeAzimuth = 2.0f * M_PI * (((float)spike + 0.5f * BG_crandom()) / (float)spikes);
-
-			// Set launch direction altitude.
-			RotatePointAroundVector(dir, rotAxis, zenith, RAD2DEG(M_PI_2 - spikeAltitude));
-
-			// Set launch direction azimuth.
-			RotatePointAroundVector(dir, zenith, dir, RAD2DEG(spikeAzimuth));
-
-			// Trace in the shooting direction and do not shoot spikes that are likely to harm
-			// friendly entities.
-			bool fire = SafeToShoot(VEC2GLM( dir ));
-
-			logger.Debug("Spiker #%d %s: Row %d/%d: Spike %2d/%2d: "
-				"( Alt %2.0f°, Az %3.0f° → %.2f, %.2f, %.2f )", self->num(),
-				fire ? "fires" : "skips", row + 1, MISSILEROWS, spike + 1, spikes,
-				RAD2DEG(spikeAltitude), RAD2DEG(spikeAzimuth), dir[0], dir[1], dir[2]);
-
-			if (!fire) {
-				continue;
-			}
-
-			G_SpawnDumbMissile( MIS_SPIKER, self, VEC2GLM( self->s.origin ), VEC2GLM( dir ) );
+	std::vector<glm::vec3> safeTargets;
+	for (gentity_t* target : FindTargets()) {
+		glm::vec3 direction = AimDirection(target);
+		if (SafeToShoot(direction)) {
+			safeTargets.push_back(direction);
 		}
+	}
+
+	// If target-directed paths are blocked, find safe upper-hemisphere paths. These shots
+	// still count toward the fixed volley, although they may miss an enemy.
+	if (safeTargets.empty()) {
+		glm::vec3 zenith = glm::normalize(VEC2GLM(self->s.origin2));
+		glm::vec3 axis = glm::cross(zenith, glm::vec3(0, 0, 1));
+		if (glm::length(axis) < 0.01f) {
+			axis = {1, 0, 0};
+		} else {
+			axis = glm::normalize(axis);
+		}
+		glm::vec3 side = glm::normalize(glm::cross(zenith, axis));
+		for (int attempt = 0; attempt < 512 && safeTargets.empty(); ++attempt) {
+			float a = BG_crandom();
+			float b = BG_crandom();
+			glm::vec3 direction = glm::normalize(zenith + std::abs(a) * axis + std::abs(b) * side);
+			if (SafeToShoot(direction)) {
+				safeTargets.push_back(direction);
+			}
+		}
+	}
+	if (safeTargets.empty()) {
+		return false;
+	}
+
+	G_SetBuildableAnim(self, BANIM_ATTACK1, false);
+	GetBuildableComponent().ProtectAnimation(COOLDOWN);
+	for (int i = 0; i < SPIKER_MISSILES; ++i) {
+		G_SpawnDumbMissile(MIS_SPIKER, self, VEC2GLM(self->s.origin), safeTargets[i % safeTargets.size()]);
 	}
 
 	restUntil = level.time + COOLDOWN;
 	RegisterSlowThinker();
-
 	return true;
 }
 
@@ -264,6 +217,7 @@ void SpikerComponent::RegisterFastThinker() {
 	GetAlienBuildableComponent().GetBuildableComponent().GetThinkingComponent().UnregisterActiveThinker();
 	GetAlienBuildableComponent().GetBuildableComponent().REGISTER_THINKER(
 		Think, ThinkingComponent::SCHEDULER_AVERAGE, 50);
+	activeThinker = AT_FAST;
 }
 
 void SpikerComponent::RegisterSlowThinker() {
@@ -274,4 +228,5 @@ void SpikerComponent::RegisterSlowThinker() {
 	GetAlienBuildableComponent().GetBuildableComponent().GetThinkingComponent().UnregisterActiveThinker();
 	GetAlienBuildableComponent().GetBuildableComponent().REGISTER_THINKER(
 		Think, ThinkingComponent::SCHEDULER_AVERAGE, 500);
+	activeThinker = AT_SLOW;
 }
