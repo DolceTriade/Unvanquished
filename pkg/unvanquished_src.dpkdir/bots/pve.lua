@@ -28,6 +28,7 @@ local STATE = behavior_state.new_behavior("pve", {
     alien_target_lock = {},
     alien_combat_until = {},
     builder_assignment = {},
+    builder_risk = {},
     roles = {},
     build_failures = {},
     build_retry_after = {},
@@ -46,7 +47,7 @@ local STATE = behavior_state.new_behavior("pve", {
     "equip_retry_at",
     "builder_overload_retry_at",
     "team_buildable_counts", "team_buildable_loss_until",
-    "spawn_evolve_attempt_time", "tasks",
+    "spawn_evolve_attempt_time", "tasks", "builder_risk",
 })
 local SUPPLY = require("bots/resupply.lua").new(STATE.equip_retry_at)
 
@@ -65,10 +66,13 @@ local PVE_BUILD_REPOSITION_THRESHOLD = 3
 local PVE_BUILD_REPOSITION_MS = 2000
 local PVE_HUMAN_BUILDER_SEARCH_MS = 4000
 local PVE_FORWARD_RADIUS_START = 300
-local PVE_FORWARD_RADIUS_STEP = 400
+local PVE_FORWARD_DEATH_BUFFER = 300
+local PVE_FORWARD_BAND_WIDTH = 400
+local PVE_FORWARD_NARROW_STEP = 200
+local PVE_BUILDER_DANGER_MS = 8000
+local PVE_BUILDER_DEATH_AVOID_MS = 30000
+local PVE_BUILDER_DANGER_RADIUS = 350
 local PVE_FORWARD_ENEMY_RANGE = 600
-local PVE_FORWARD_WIDEN_MS = 5000
-local PVE_FORWARD_RESET_MS = 20000
 local PVE_RADIUS_MIN = 500
 local PVE_RADIUS_MAX = 2500
 local PVE_RADIUS_RAMP_MS = 15 * 60 * 1000
@@ -176,6 +180,7 @@ local function clear_team_state(team)
             TASKS.clear(entity.number)
             clear_build_failure_state(entity.number)
             STATE.roles[entity.number] = nil
+            STATE.builder_risk[entity.number] = nil
         end
     end
 end
@@ -949,19 +954,23 @@ local function run_builder_task(task, state, ctx)
 
     local forward = state.role == "forward_builder"
     local now = state.level.time
-    local contested = forward and state.enemy_visible and state.enemy and state.enemy.client
-        and (ctx:distanceToEntity(state.enemy) or math.huge) <= PVE_FORWARD_ENEMY_RANGE
-    local placement_blocked = (STATE.build_failures[state.number] or 0) >= PVE_BUILD_REPOSITION_THRESHOLD
-    if forward and (contested or placement_blocked) and now >= (task.widen_after or 0) then
-        task.forward_radius = math.min(PVE_RADIUS_MAX, (task.forward_radius or PVE_FORWARD_RADIUS_START) + PVE_FORWARD_RADIUS_STEP)
-        task.widen_after = now + PVE_FORWARD_WIDEN_MS
-    end
-    if forward and not contested and not placement_blocked and task.widen_after
-        and now >= task.widen_after + PVE_FORWARD_RESET_MS - PVE_FORWARD_WIDEN_MS then
-        task.forward_radius = nil
-    end
-
+    local mobile = forward or state.role == "roaming_builder"
     local human = is_human(state.team)
+    local enemy_anchor = human and "overmind" or "reactor"
+    local risk = STATE.builder_risk[state.number]
+    local contested = mobile and state.enemy_visible and state.enemy and state.enemy.client
+        and (ctx:distanceToEntity(state.enemy) or math.huge) <= PVE_FORWARD_ENEMY_RANGE
+    if contested then
+        risk.danger_origin = state.enemy.origin
+        risk.danger_until = now + PVE_BUILDER_DANGER_MS
+    end
+    local function near_danger(origin, until_time)
+        return origin and now < until_time
+            and ctx:distanceToPosition(origin) < PVE_BUILDER_DANGER_RADIUS
+    end
+    local unsafe = mobile and (contested or near_danger(risk.danger_origin, risk.danger_until)
+        or near_danger(risk.death_origin, risk.death_until))
+
     local has_builder_equipment = state.builder
     if not has_builder_equipment
         and not (human and task.search_until)
@@ -1009,8 +1018,9 @@ local function run_builder_task(task, state, ctx)
     local function builder_anchor()
         if state.role == "roaming_builder" then return ctx:roam() end
         if state.role == "forward_builder" then
-            local names = human and { "overmind" } or { "reactor" }
-            return roam_buildings(ctx, names, task.forward_radius or PVE_FORWARD_RADIUS_START)
+            local inner = risk.forward_min or 0
+            local outer = inner > 0 and inner + PVE_FORWARD_BAND_WIDTH or PVE_FORWARD_RADIUS_START
+            return ctx:roamInRadius(enemy_anchor, outer, inner)
         end
         local anchor = human and "reactor" or "overmind"
         return ctx:roamInRadius(anchor, state.home_radius)
@@ -1027,13 +1037,21 @@ local function run_builder_task(task, state, ctx)
         end
     end
 
-    if has_builder_equipment and not contested then
+    if has_builder_equipment and not unsafe then
         status = maybe_build(has_builder_equipment, state.selected_buildable, state.level, state.mind, state.number, ctx)
         if status ~= STATUS_FAILURE then
+            if forward and status == STATUS_SUCCESS and risk.forward_min then
+                local distance = building_distance(state.mind, enemy_anchor)
+                if distance and distance >= risk.forward_min
+                    and distance <= risk.forward_min + PVE_FORWARD_BAND_WIDTH then
+                    local inner = risk.forward_min - PVE_FORWARD_NARROW_STEP
+                    risk.forward_min = inner > 0 and inner or nil
+                end
+            end
             return status
         end
 
-        if human and not forward
+        if human and not mobile
             and state.client.weapon == "ckit"
             and not human_repair_target(state.mind)
             and not ctx:canBuild(state.selected_buildable) then
@@ -1214,7 +1232,7 @@ local function assign_role(state)
     local number = state.number
     local role = STATE.roles[number]
     if state.wants_build then
-        if role ~= "home_builder" and role ~= "forward_builder" then
+        if role ~= "home_builder" and role ~= "forward_builder" and role ~= "roaming_builder" then
             local other_builders = 0
             for other, assigned_team in pairs(STATE.builder_assignment) do
                 if other ~= number and assigned_team == state.team then other_builders = other_builders + 1 end
@@ -1237,7 +1255,7 @@ local function assign_role(state)
     if not has_defender and bots[1] then
         for _, bot_number in ipairs(bots) do
             local assigned = STATE.roles[bot_number]
-            if assigned ~= "home_builder" and assigned ~= "forward_builder" then
+            if assigned ~= "home_builder" and assigned ~= "forward_builder" and assigned ~= "roaming_builder" then
                 STATE.roles[bot_number] = "defender"
                 has_defender = true
                 break
@@ -1325,6 +1343,24 @@ return function(self, ctx)
             return recovering_main
         end
         return wants_builder(self, selected_buildable, builder, spawning, ctx)
+    end
+
+    local risk = STATE.builder_risk[number]
+    if risk and (risk.generation ~= self.generation or risk.team ~= team) then
+        STATE.builder_risk[number] = nil
+        risk = nil
+    end
+    if risk and risk.alive_role and not common.alive(self) then
+        risk.death_origin = self.origin
+        risk.death_until = level.time + PVE_BUILDER_DEATH_AVOID_MS
+        if risk.alive_role == "forward_builder" then
+            local distance = risk.anchor_origin and ctx:distanceToPosition(risk.anchor_origin)
+            if distance then
+                risk.forward_min = math.min(PVE_RADIUS_MAX - PVE_FORWARD_BAND_WIDTH,
+                    math.max(risk.forward_min or 0, distance + PVE_FORWARD_DEATH_BUFFER))
+            end
+        end
+        risk.alive_role = nil
     end
 
     if should_spawn(self, PMF_QUEUED) then
@@ -1442,6 +1478,16 @@ return function(self, ctx)
     }
 
     state.role = assign_role(state)
+    if state.role == "forward_builder" or state.role == "roaming_builder" then
+        risk = risk or { generation = self.generation, team = team }
+        STATE.builder_risk[number] = risk
+        risk.alive_role = builder and not recovering_main and state.role or nil
+        local anchor = is_human(team) and "overmind" or "reactor"
+        local anchor_entity = target_entity(mind:closestBuilding(anchor))
+        risk.anchor_origin = anchor_entity and anchor_entity.origin or nil
+    elseif risk then
+        risk.alive_role = nil
+    end
 
     local status
     if is_alien(team) and STATE.spawn_evolve_attempt_time[number] ~= mind.spawnTime then

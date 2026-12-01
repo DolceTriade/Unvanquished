@@ -685,7 +685,7 @@ DEFINE_BOT_ACTION_METHOD( repair, BotActionRepair, 0, 0 )
 DEFINE_BOT_ACTION_METHOD( resetMyTimer, BotActionResetMyTimer, 0, 0 )
 DEFINE_BOT_ACTION_METHOD( resetStuckTime, BotActionResetStuckTime, 0, 0 )
 DEFINE_BOT_ACTION_METHOD( roam, BotActionRoam, 0, 0 )
-DEFINE_BOT_ACTION_METHOD( roamInRadius, BotActionRoamInRadius, 2, 2 )
+DEFINE_BOT_ACTION_METHOD( roamInRadius, BotActionRoamInRadius, 2, 3 )
 DEFINE_BOT_ACTION_METHOD( rush, BotActionRush, 0, 0 )
 DEFINE_BOT_ACTION_METHOD( say, BotActionSay, 1, 2 )
 

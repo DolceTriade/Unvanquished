@@ -1361,6 +1361,7 @@ AINodeStatus_t BotActionRoamInRadius( gentity_t *self, AIGenericNode_t *node )
 	AIActionNode_t *a = ( AIActionNode_t * ) node;
 	AIEntity_t e = ( AIEntity_t ) AIUnBoxInt( a->params[ 0 ] );
 	float radius = AIUnBoxFloat( a->params[ 1 ] );
+	float minRadius = a->nparams > 2 ? AIUnBoxFloat( a->params[ 2 ] ) : 0.0f;
 
 	if ( node != self->botMind->currentNode )
 	{
@@ -1372,7 +1373,19 @@ AINodeStatus_t BotActionRoamInRadius( gentity_t *self, AIGenericNode_t *node )
 			return STATUS_FAILURE;
 		}
 
-		if ( !BotFindRandomPointInRadius( self->s.number, goal.goal.getPos(), point, radius ) )
+		const auto center = goal.goal.getPos();
+		bool found = false;
+		for ( int attempt = 0; attempt < ( minRadius > 0 ? 12 : 1 ); ++attempt )
+		{
+			if ( BotFindRandomPointInRadius( self->s.number, center, point, radius )
+			     && ( minRadius <= 0 || ( glm::distance( point, center ) >= minRadius
+			                             && glm::distance( point, center ) <= radius ) ) )
+			{
+				found = true;
+				break;
+			}
+		}
+		if ( !found )
 		{
 			TraceBotNavigationFailure( self, "roamInRadius", "no random point in radius", goal.goal );
 			return STATUS_FAILURE;
