@@ -16,11 +16,10 @@
                 </ul>
             </li>
             <li>freem's chaingun (balance tweaked slightly)</li>
-            <li>Human and Alien raid modes (with bosses) USE /callvote alienraid or /callvote humanraid</li>
             <li>Shrike Flying Alien</li>
-            <li>New Shotgun and Mass Driver models</li>
-            <li>Highscores are saved. Use /highscore or the highscore menu to see them</li>
-            <li>Change the game mode from the team select screen!</li>
+            <li>MENUS: High score menu AND Game mode menu. Find high scores in ESC menu and game mode in team select menu.</li>
+            <li>Blips for radar and alien sense again instead of beacons</li>
+            <li>Spiker can burrow and aims harder</li>
         </ul>
     <h1>Shrike Guide</h1>
     <p>
