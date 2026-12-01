@@ -454,6 +454,7 @@ local function choose_pve_buildable(team_name, team_snapshot)
             "acid_tube",
             "hive",
             "booster",
+            "spiker",
         })
     end
 
