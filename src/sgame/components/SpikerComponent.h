@@ -32,6 +32,8 @@ class SpikerComponent: public SpikerComponentBase {
 		 */
 		void HandleDamage(float amount, gentity_t* source, Util::optional<glm::vec3> location,
 		                  Util::optional<glm::vec3> direction, int flags, meansOfDeath_t meansOfDeath);
+		void HandlePowerUp();
+		void HandlePowerDown();
 
 		bool CanTakeDamage();
 

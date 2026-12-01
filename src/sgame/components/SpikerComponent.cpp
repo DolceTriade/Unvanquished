@@ -38,6 +38,19 @@ bool SpikerComponent::CanTakeDamage() {
 	return GetAlienBuildableComponent().GetBuildableComponent().GetState() == BuildableComponent::CONSTRUCTING || raised;
 }
 
+void SpikerComponent::HandlePowerDown() {
+	shrinkAt = 0;
+	SetRaised(true, false);
+	G_SetIdleBuildableAnim(entity.oldEnt, BANIM_IDLE1);
+	G_SetBuildableAnim(entity.oldEnt, BANIM_IDLE1, true);
+}
+
+void SpikerComponent::HandlePowerUp() {
+	shrinkAt = 0;
+	SetRaised(true, false);
+	fireAt = level.time + 500;
+}
+
 void SpikerComponent::Think(int /*timeDelta*/) {
 	if (!GetAlienBuildableComponent().GetBuildableComponent().Active()) {
 		return;

@@ -311,6 +311,8 @@ components:
     Spiker:
         messages:
             - Damage
+            - PowerUp
+            - PowerDown
         requires:
             AlienBuildable:
 
