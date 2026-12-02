@@ -1,9 +1,148 @@
 <rml>
 <head>
 	<link type="text/rcss" href="/ui/shared/basics.rcss" />
+	<link type="text/rcss" href="/ui/shared/flat_loadout.rcss" />
 	<link type="text/rcss" href="/ui/shared/infobox.rcss" />
 	<script src="lua/util.lua" />
 	<style>
+		body.flat-loadout.overload {
+			background: #01090bcc;
+			color: #d9ffff;
+		}
+		.flat-loadout.overload .loadout {
+			width: 99%;
+			height: 99%;
+			max-width: 100%;
+			font-size: 0.88em;
+			overflow: hidden;
+			background-color: #061416dd;
+			border-color: #1a4d53;
+		}
+		.flat-loadout.overload .header {
+			border-bottom-color: #1a4d53;
+			color: #9efcff;
+		}
+		.flat-loadout.overload .content {
+			height: 95%;
+			min-height: 0;
+			gap: 0.75em;
+			box-sizing: border-box;
+			overflow: hidden;
+		}
+		.flat-loadout.overload .choices {
+			height: 100%;
+			min-height: 0;
+			overflow: hidden;
+		}
+		.flat-loadout.overload .overload-scroll {
+			height: 100%;
+			overflow-y: auto;
+			padding-right: 0.45em;
+			box-sizing: border-box;
+		}
+		.flat-loadout.overload .details {
+			height: 100%;
+			width: 25%;
+			min-width: 15em;
+			margin-left: 0;
+			background-color: #001010cc;
+			border-width: 1px;
+			border-color: #24535a;
+			border-radius: 0.45em;
+		}
+		.flat-loadout.overload #detailPanel {
+			height: 100%;
+			box-sizing: border-box;
+			overflow-y: auto;
+		}
+		.flat-loadout.overload .close:hover,
+		.flat-loadout.overload .close:focus {
+			background-color: #83fff522;
+			border-color: #83fff5;
+			color: #ffffff;
+		}
+		.flat-loadout.overload .controls,
+		.flat-loadout.overload .autodonate-panel,
+		.flat-loadout.overload .currency-panel,
+		.flat-loadout.overload .section,
+		.flat-loadout.overload .group-header,
+		.flat-loadout.overload .progress-card,
+		.flat-loadout.overload .progress-icon,
+		.flat-loadout.overload .group-chip,
+		.flat-loadout.overload .badge,
+		.flat-loadout.overload .detail-icon,
+		.flat-loadout.overload .tile-icon-fallback {
+			border-radius: 0.45em;
+		}
+		.flat-loadout.overload .controls {
+			background: #0c2428aa;
+		}
+		.flat-loadout.overload .autodonate-panel {
+			background: #10303677;
+		}
+		.flat-loadout.overload .currency-panel {
+			background: #10343acc;
+		}
+		.flat-loadout.overload .section {
+			background: #091d21bb;
+		}
+		.flat-loadout.overload .progress-card {
+			border-radius: 0.45em;
+			background: #0d2429cc;
+			margin: 0.08em;
+			padding: 0.34em;
+		}
+		.flat-loadout.overload .progress-card:hover,
+		.flat-loadout.overload .progress-card:focus {
+			border-color: #83fff5;
+			background: #12343aee;
+		}
+		.flat-loadout.overload .controls button {
+			border-radius: 0.3em;
+			border-width: 1px;
+			border-color: #83fff566;
+			background: #12373dcc;
+		}
+		.flat-loadout.overload .detail-actions button,
+		.flat-loadout.overload .autodonate-actions button {
+			border-radius: 0.3em;
+			border-width: 1px;
+			border-color: #83fff566;
+			background: #14444bcc;
+		}
+		.flat-loadout.overload .detail-actions button.owned {
+			background: #244128cc;
+		}
+		.flat-loadout.overload .detail-actions button.locked {
+			background: #29323acc;
+		}
+		.flat-loadout.overload .detail-actions button:hover,
+		.flat-loadout.overload .detail-actions button:focus,
+		.flat-loadout.overload .autodonate-actions button:hover,
+		.flat-loadout.overload .autodonate-actions button:focus {
+			border-color: #83fff5;
+			background: #1b5d67ee;
+		}
+		.flat-loadout.overload .detail-icon {
+			background: #102f35cc;
+		}
+		.flat-loadout.overload .progress-icon {
+			background: #102f35bb;
+		}
+		.flat-loadout.overload .group-chip,
+		.flat-loadout.overload .badge {
+			border-width: 1px;
+			border-color: #83fff544;
+		}
+		.flat-loadout.overload .controls button:hover,
+		.flat-loadout.overload .controls button:focus {
+			border-color: #83fff5;
+			background: #1b5d67ee;
+		}
+		.flat-loadout.overload .controls button.active {
+			border-color: #83fff5;
+			background: #1b5d67ee;
+		}
 		body {
 			width: 100%;
 			height: 100%;
@@ -1402,14 +1541,17 @@
 		end
 	</script>
 </head>
-	<body id="overload" onshow="CloseOtherCirclemenus(event) BuildOverloadMenu(document)" onrefreshdata="BuildOverloadMenu(document)" onmousedown="RightClickClose(event, document)" onkeydown="OverloadHandleKey(event, document)">
-		<div id="backdrop">
-			<div id="shell">
-				<div id="workspace">
-					<div id="mainColumn">
-						<div id="mainColumnBody">
+	<body id="overload" class="flat-loadout overload" onshow="CloseOtherCirclemenus(event) BuildOverloadMenu(document)" onrefreshdata="BuildOverloadMenu(document)" onmousedown="RightClickClose(event, document)" onkeydown="OverloadHandleKey(event, document)">
+		<div class="loadout-overlay">
+			<div class="loadout">
+				<div class="header">
+					<div class="title"><translate>Overload</translate></div>
+					<button class="close" onclick="document:Hide()"><translate>Close</translate></button>
+				</div>
+				<div class="content">
+					<div class="choices">
+						<div class="overload-scroll">
 							<div class="headerbar">
-								<h1><translate>Overload</translate></h1>
 								<p class="subtitle"><translate>Fund team progression by buying bundles, unlocks, and upgrades at the main structure.</translate></p>
 								<p class="hint"><translate>Press ESC or right click to close.</translate></p>
 							</div>
@@ -1440,11 +1582,9 @@
 							</div>
 						</div>
 					</div>
-					<div id="sideColumn">
-						<div id="detailPanel"></div>
+					<div id="detailPanel" class="details"></div>
 					</div>
 				</div>
 			</div>
-		</div>
 	</body>
 </rml>
