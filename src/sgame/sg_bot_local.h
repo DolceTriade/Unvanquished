@@ -296,6 +296,7 @@ public:
 	// }
 
 	// Reset every frame *while alive*. Reset when behavior changes. Settable by BT
+	bool shrikeCombatFlight; // refreshed while a combat dive is safe
 	int blackboardTransient; // queryable by other bots
 
 	// Transient caches. These are populated before each think and valid for only one frame {

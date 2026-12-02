@@ -1518,6 +1518,14 @@ bool BotChangeGoal( gentity_t *self, botTarget_t target )
 			return true;
 		}
 
+		if ( g_bot_offmeshAttack.Get() && BotShrikeCanBlight( self, target ) )
+		{
+			self->botMind->goal = target;
+			self->botMind->m_nav.directPathToGoal = false;
+			self->botMind->hasOffmeshGoal = true;
+			return true;
+		}
+
 		// Advanced Dragoons can attack targets which are not on the navmesh
 		// with barbs.  Keep this limited to barb range and available ammo so
 		// that an off-mesh goal does not make them stand still at an invalid
@@ -1562,6 +1570,28 @@ bool BotChangeGoalPos( gentity_t *self, const glm::vec3 &goal )
 	return BotChangeGoal( self, target );
 }
 
+bool BotShrikeCanBlight( const gentity_t *self, botTarget_t target )
+{
+	if ( self->client->ps.weapon != WP_ALEVELFLY || self->client->ps.ammo <= 0
+	     || !g_bot_attackStruct.Get() || !target.targetsValidEntity()
+	     || target.getTargetType() != ET_BUILDABLE
+	     || !BotEntityIsValidEnemyTarget( self, target.getTargetedEntity() ) )
+	{
+		return false;
+	}
+
+	const auto *blight = BG_Missile( MIS_BLIGHT );
+	// Keep shots within a practical engagement distance.
+	float range = std::min( 900.0f, blight->speed * ( blight->lifetime / 1000.0f ) );
+	glm::vec3 forward;
+	AngleVectors( VEC2GLM( self->client->ps.viewangles ), &forward, nullptr, nullptr );
+	glm::vec3 muzzle = G_CalcMuzzlePoint( self, forward );
+	trace_t trace;
+	trap_Trace( &trace, muzzle, {}, {}, target.getPos(), self->num(), MASK_SHOT, 0 );
+	return trace.entityNum == target.getTargetedEntity()->num()
+		&& glm::distance2( muzzle, VEC2GLM( trace.endpos ) ) <= Square( range );
+}
+
 bool BotTargetInAttackRange( const gentity_t *self, botTarget_t target )
 {
 	ASSERT( target.targetsValidEntity() );
@@ -1594,6 +1624,10 @@ bool BotTargetInAttackRange( const gentity_t *self, botTarget_t target )
 			secondaryRange = 0;
 			break;
 		case WP_ALEVELFLY:
+			if ( BotShrikeCanBlight( self, target ) )
+			{
+				return true;
+			}
 			range = LEVELFLY_CLAW_RANGE;
 			secondaryRange = 0;
 			width = height = LEVELFLY_CLAW_WIDTH;
@@ -2755,8 +2789,23 @@ void BotFireWeaponAI( gentity_t *self )
 			}
 			break;
 		case WP_ALEVEL0:
-		case WP_ALEVELFLY:
 			break; //auto hit
+		case WP_ALEVELFLY:
+		{
+			const botTarget_t &goal = self->botMind->goal;
+			gentity_t *hit = nullptr;
+			G_WideTrace( &trace, self, muzzle, forward, LEVELFLY_CLAW_RANGE,
+			             LEVELFLY_CLAW_WIDTH, LEVELFLY_CLAW_WIDTH, &hit );
+			if ( hit == goal.getTargetedEntity() && BotEntityIsValidEnemyTarget( self, hit ) )
+			{
+				BotFireWeapon( WPM_PRIMARY, botCmdBuffer );
+			}
+			else if ( BotShrikeCanBlight( self, goal ) )
+			{
+				BotFireWeapon( WPM_TERTIARY, botCmdBuffer );
+			}
+			break;
+		}
 		case WP_ALEVEL1:
 			if ( distance < LEVEL1_CLAW_RANGE && readyFire )
 			{

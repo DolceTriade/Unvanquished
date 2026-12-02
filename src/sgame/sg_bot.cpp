@@ -713,7 +713,22 @@ void G_BotThink( gentity_t *self )
 	}
 
 	self->botMind->willSprint( false ); //let the BT decide that
+	self->botMind->shrikeCombatFlight = false;
 	AINodeStatus_t status = BotRunBehaviorOrNavcon( self, botCmdBuffer, &self->botMind->m_nav );
+
+	if ( self->client->ps.weapon == WP_ALEVELFLY )
+	{
+		if ( ( self->client->ps.stats[ STAT_STATE2 ] & SS2_FLYING )
+		     && !self->botMind->shrikeCombatFlight )
+		{
+			botCmdBuffer->upmove = -127;
+		}
+		else if ( self->client->ps.groundEntityNum == ENTITYNUM_NONE && botCmdBuffer->upmove > 0 )
+		{
+			// Airborne jump input would start flight during route following.
+			botCmdBuffer->upmove = 0;
+		}
+	}
 
 	self->botMind->lastThink = level.time;
 

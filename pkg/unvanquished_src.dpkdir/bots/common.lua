@@ -7,6 +7,7 @@ local STATUS_RUNNING = constants.STATUS_RUNNING
 local cache = require("bots/cache.lua")
 
 M.ALIEN_EVOLVE_TARGETS = {
+    "levelfly",
     "level4",
     "level3upg",
     "level3",

@@ -85,6 +85,7 @@ bool BotChangeGoalPos( gentity_t *self, const glm::vec3 &goal );
 void     BotResetEnemyQueue( enemyQueue_t *queue );
 void     BotFireWeapon( weaponMode_t mode, usercmd_t *botCmdBuffer );
 void     BotFireWeaponAI( gentity_t *self );
+bool     BotShrikeCanBlight( const gentity_t *self, botTarget_t target );
 void     BotClassMovement( gentity_t *self, bool inAttackRange );
 // Apply the bot's selected combat evasion style. Returns false when no style
 // is selected, so callers can retain the legacy movement behavior.

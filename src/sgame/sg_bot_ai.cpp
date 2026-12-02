@@ -970,6 +970,77 @@ AINodeStatus_t BotActionSay( gentity_t *self, AIGenericNode_t *node )
 // TODO: Add different ranges for buildings vs moving targets.
 //       If the target can move, we could allow a higher range for spready guns.
 // This function has a small overlap with BotTargetInAttackRange.
+static AINodeStatus_t BotFightAsShrike( gentity_t *self )
+{
+	auto &mind = *self->botMind;
+	const auto &ps = self->client->ps;
+	bool blight = BotShrikeCanBlight( self, mind.goal );
+	bool direct = mind.nav().havePath && mind.nav().directPathToGoal && !mind.navGoal().isValid();
+	bool clear = BotTargetIsVisible( self, mind.goal, MASK_SHOT );
+
+	if ( mind.hasOffmeshGoal || !direct || !clear )
+	{
+		if ( blight )
+		{
+			BotStandStill( self );
+			BotAimAtLocation( self, mind.goal.getPos() );
+			BotFireWeaponAI( self );
+			return STATUS_RUNNING;
+		}
+		return !mind.hasOffmeshGoal && BotMoveToGoal( self ) ? STATUS_RUNNING : STATUS_FAILURE;
+	}
+
+	BotWalk( self, false );
+	BotAimAtEnemy( self );
+	BotMoveInDir( self, MOVE_FORWARD );
+
+	// A running hop gives the Shrike room to aim down and boost into melee.
+	// Only commit along a direct route and while moving toward the target.
+	glm::vec3 aim = BotGetIdealAimLocation( self, mind.goal, 0 );
+	glm::vec3 approach = aim - BG_GetClientViewOrigin( &ps );
+	glm::vec2 horizontal( approach );
+	glm::vec2 velocity( ps.velocity[ 0 ], ps.velocity[ 1 ] );
+	float distance = glm::length( horizontal );
+	bool closing = distance > 0.0f && glm::dot( velocity, horizontal ) > 200.0f * distance;
+	bool flying = ps.stats[ STAT_STATE2 ] & SS2_FLYING;
+	bool canDive = !blight && closing && approach.z < 0.0f && distance <= 240.0f;
+
+	if ( flying )
+	{
+		mind.shrikeCombatFlight = canDive;
+		if ( canDive )
+		{
+			BotAimAtLocation( self, aim );
+		}
+	}
+	else if ( canDive && self->client->pmext.shrikeFlightCooldown == 0 )
+	{
+		if ( ps.groundEntityNum != ENTITYNUM_NONE && distance >= 180.0f
+		     && glm::abs( mind.goal.getPos().z - ps.origin[ 2 ] ) <= 32.0f )
+		{
+			BotJump( self );
+		}
+		else if ( ps.groundEntityNum == ENTITYNUM_NONE && ps.velocity[ 2 ] <= 80.0f
+		          && glm::dot( approach, approach ) > Square( LEVELFLY_CLAW_RANGE )
+		          && -approach.z > distance * tanf( DEG2RAD( LEVELFLY_FLIGHT_DIVE_ANGLE ) ) )
+		{
+			BotAimAtLocation( self, aim );
+			BotFireWeapon( WPM_SECONDARY, &mind.cmdBuffer );
+			return STATUS_RUNNING;
+		}
+	}
+
+	if ( blight || BotTargetInAttackRange( self, mind.goal ) )
+	{
+		if ( blight )
+		{
+			BotAimAtLocation( self, mind.goal.getPos() );
+		}
+		BotFireWeaponAI( self );
+	}
+	return STATUS_RUNNING;
+}
+
 static bool TargetInOffmeshAttackRange( gentity_t *self )
 {
 	float distSquare = DistanceToGoalSquared( self );
@@ -1088,6 +1159,13 @@ AINodeStatus_t BotActionFight( gentity_t *self, AIGenericNode_t *node )
 			BotMoveToGoal( self );
 			return STATUS_RUNNING;
 		}
+	}
+
+	if ( self->client->ps.weapon == WP_ALEVELFLY )
+	{
+		self->botMind->enemyLastSeen = level.time;
+		self->botMind->seenEnemyTime = level.time;
+		return BotFightAsShrike( self );
 	}
 
 	// We have a valid visible target
