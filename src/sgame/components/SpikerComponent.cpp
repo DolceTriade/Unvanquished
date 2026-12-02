@@ -20,9 +20,10 @@ SpikerComponent::SpikerComponent(
 	, lastExpectedDamage(0.0f)
 	, lastSensing(false)
 	, shrinkAt(0)
-	, raised(false)
+	, raised(true)
 	, fireAt(0) {
-	SetRaised(false, false);
+	// Construction uses the full raised bounds and remains damageable until it finishes.
+	SetRaised(true, false);
 	RegisterSlowThinker();
 }
 

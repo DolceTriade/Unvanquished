@@ -34,7 +34,6 @@ class SpikerComponent: public SpikerComponentBase {
 		                  Util::optional<glm::vec3> direction, int flags, meansOfDeath_t meansOfDeath);
 		void HandlePowerUp();
 		void HandlePowerDown();
-
 		bool CanTakeDamage();
 
 		// ///////////////////// //
