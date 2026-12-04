@@ -43,6 +43,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 //this is a constant as fiddling with this value will impact both
 //server performance and efficiency of AI obstacle procedures.
 constexpr float BOT_OBSTACLE_AVOID_RANGE = 20.0f;
+constexpr float BOT_TEAMMATE_MIN_SPEED = 50.0f;
 
 static void TraceBotMoveFailure( gentity_t *self, const char *reason )
 {
@@ -797,10 +798,10 @@ void BotWalk( gentity_t *self, bool enable )
 }
 
 // search for obstacle forward, and return pointer on it if any
-static const gentity_t* BotGetPathBlocker( gentity_t *self, const glm::vec3 &dir )
+static const gentity_t* BotGetPathBlocker( gentity_t *self, const glm::vec3 &dir,
+											 const gentity_t *ignoredTarget, trace_t &trace )
 {
 	glm::vec3 playerMins, playerMaxs;
-	trace_t trace;
 
 	if ( !( self && self->client ) )
 	{
@@ -818,6 +819,7 @@ static const gentity_t* BotGetPathBlocker( gentity_t *self, const glm::vec3 &dir
 	glm::vec3 end = origin + BOT_OBSTACLE_AVOID_RANGE * dir;
 
 	trap_Trace( &trace, origin, playerMins, playerMaxs, end, self->s.number, MASK_PLAYERSOLID, 0 );
+	if ( ignoredTarget && trace.entityNum == ignoredTarget->s.number ) return nullptr;
 	if ( ( trace.fraction < 1.0f && trace.plane.normal[ 2 ] < MIN_WALK_NORMAL ) || g_entities[ trace.entityNum ].s.eType == entityType_t::ET_BUILDABLE )
 	{
 		return &g_entities[trace.entityNum];
@@ -837,12 +839,13 @@ typedef enum
 //
 // This currently doesn't handle jumping over map geometry, but that could be
 // nice some day.
-static obstacle_t BotDetectObstacle( gentity_t *self, const gentity_t *blocker, const glm::vec3 &dir )
+static obstacle_t BotDetectObstacle( gentity_t *self, const gentity_t *blocker,
+									 const trace_t &tr1, const glm::vec3 &dir )
 {
 	glm::vec3 playerMins;
 	glm::vec3 playerMaxs;
 	float jumpMagnitude;
-	trace_t tr1, tr2;
+	trace_t tr2;
 
 	//already normalized
 
@@ -856,8 +859,7 @@ static obstacle_t BotDetectObstacle( gentity_t *self, const gentity_t *blocker, 
 	glm::vec3 origin = VEC2GLM( self->s.origin );
 	glm::vec3 end = origin + BOT_OBSTACLE_AVOID_RANGE * dir;
 
-	//make sure we are moving into a block
-	trap_Trace( &tr1, origin, playerMins, playerMaxs, end, self->s.number, MASK_PLAYERSOLID, 0 );
+	// Reuse the blocker sweep from BotGetPathBlocker.
 	if ( tr1.fraction >= 1.0f || blocker != &g_entities[tr1.entityNum] )
 	{
 		return OBSTACLE_NONE;
@@ -934,6 +936,20 @@ static void BotFindDefaultSteerTarget( gentity_t *self, glm::vec3 &dir )
 		dir += right * (invert ? -1.0f : 1.0f)
 			     * 2.0f;
 	}
+}
+
+static bool BotLocalDirectionClear( gentity_t *self, const glm::vec3 &direction )
+{
+	glm::vec3 mins, maxs;
+	BG_BoundingBox( static_cast<class_t>( self->client->ps.stats[ STAT_CLASS ] ),
+	                &mins, &maxs, nullptr, nullptr, nullptr );
+	mins.z += STEPSIZE;
+	maxs.z += STEPSIZE;
+	glm::vec3 start = VEC2GLM( self->s.origin );
+	trace_t trace;
+	trap_Trace( &trace, start, mins, maxs, start + BOT_OBSTACLE_AVOID_RANGE * direction,
+	            self->s.number, MASK_PLAYERSOLID, 0 );
+	return !trace.startsolid && trace.fraction >= 1.0f;
 }
 
 // Try to find a path around the obstacle by projecting 5
@@ -1016,18 +1032,22 @@ static bool BotFindSteerTarget( gentity_t *self, glm::vec3 &dir )
 		}
 	}
 
-	// We couldnt find a "smart" new position, try going forward or sideways
+	// We couldnt find a "smart" new position, try a validated fallback.
 	BotFindDefaultSteerTarget( self, dir );
-	return false;
+	return BotLocalDirectionClear( self, dir );
 }
 
 // This function tries to detect obstacles and to find a way
 // around them. It always sets dir as the output value.
 // Returns true on error
-static bool BotAvoidObstacles( gentity_t *self, glm::vec3 &dir, bool ignoreGeometry, obstacle_t &obst )
+static bool BotAvoidObstacles( gentity_t *self, glm::vec3 &dir, bool ignoreGeometry,
+								   obstacle_t &obst, const gentity_t *ignoredTarget = nullptr,
+								   const gentity_t **blockerOut = nullptr )
 {
 	dir = self->botMind->nav().dir;
-	gentity_t const *blocker = BotGetPathBlocker( self, dir );
+	trace_t blockerTrace;
+	gentity_t const *blocker = BotGetPathBlocker( self, dir, ignoredTarget, blockerTrace );
+	if ( blockerOut ) *blockerOut = blocker;
 
 	if ( !blocker )
 	{
@@ -1056,10 +1076,44 @@ static bool BotAvoidObstacles( gentity_t *self, glm::vec3 &dir, bool ignoreGeome
 		}
 	}
 
-	obst = BotDetectObstacle( self, blocker, dir );
-	if ( obst == OBSTACLE_JUMPABLE )
+	// Teammate traffic is handled before the generic jump classifier so bots
+	// do not jump over one another.
+	if ( blocker->s.eType == entityType_t::ET_PLAYER && blocker->client
+	  && blocker->client->pers.isBot && G_OnSameTeam( self, blocker ) )
 	{
-		BotJump( self );
+		glm::vec2 intended( dir.x, dir.y );
+		glm::vec2 velocity( blocker->client->ps.velocity[0], blocker->client->ps.velocity[1] );
+		float speed = glm::length( velocity );
+		float alignment = speed >= BOT_TEAMMATE_MIN_SPEED && glm::length2( intended ) > 0.01f
+			? glm::dot( glm::normalize( velocity ), glm::normalize( intended ) ) : 0.0f;
+		if ( alignment >= 0.5f )
+		{
+			glm::vec3 reverse = -dir;
+			if ( BotLocalDirectionClear( self, reverse ) )
+			{
+				BotWalk( self, true );
+				dir = reverse;
+				return false;
+			}
+			return true;
+		}
+		if ( alignment <= -0.5f )
+		{
+			glm::vec3 right( dir.y, -dir.x, 0.0f );
+			if ( BotLocalDirectionClear( self, right ) )
+			{
+				dir = right;
+				return false;
+			}
+		}
+		// Stationary, crossing, or blocked-right traffic uses tested detours.
+		if ( BotFindSteerTarget( self, dir ) ) return false;
+		return true;
+	}
+
+	obst = BotDetectObstacle( self, blocker, blockerTrace, dir );
+	if ( obst == OBSTACLE_JUMPABLE && BotJump( self ) )
+	{
 		return false;
 	}
 	else if ( obst == OBSTACLE_LADDER )
@@ -1140,6 +1194,26 @@ static void BotDirectionToUsercmd( gentity_t *self, const glm::vec3 &dir, usercm
 }
 
 // Makes bot aim more or less slowly in a direction
+bool BotFightMoveToGoal( gentity_t *self, const gentity_t *target )
+{
+	glm::vec3 dir;
+	obstacle_t obstacle = OBSTACLE_NONE;
+	const gentity_t *blocker = nullptr;
+	if ( BotAvoidObstacles( self, dir, false, obstacle, target, &blocker ) )
+	{
+		self->botMind->cmdBuffer.forwardmove = 0;
+		self->botMind->cmdBuffer.rightmove = 0;
+		return false;
+	}
+	if ( blocker && blocker->s.eType == entityType_t::ET_BUILDABLE
+	  && level.time - self->botMind->stuckTime >= 1700 )
+	{
+		BotReportBlockedApproach( self->num() );
+	}
+	BotDirectionToUsercmd( self, dir, &self->botMind->cmdBuffer );
+	return true;
+}
+
 static void BotSeek( gentity_t *self, const glm::vec3 &direction )
 {
 	glm::vec3 viewOrigin = BG_GetClientViewOrigin( &self->client->ps );
@@ -1493,14 +1567,21 @@ bool BotMoveToGoal( gentity_t *self )
 
 	bool ignoreGeometry = stuckTime < ignoreGeometryThreshold;
 	obstacle_t obstacle = OBSTACLE_NONE;
-	if ( BotAvoidObstacles( self, dir, ignoreGeometry, obstacle ) )
+	const gentity_t *blocker = nullptr;
+	bool avoidanceFailed = BotAvoidObstacles( self, dir, ignoreGeometry, obstacle, nullptr, &blocker );
+	if ( blocker && blocker->s.eType == entityType_t::ET_BUILDABLE && stuckTime >= ignoreGeometryThreshold )
+	{
+		BotReportBlockedApproach( self->num() );
+	}
+	if ( avoidanceFailed )
 	{
 		if ( BotTryMoveUpward( self ) )
 		{
 			return true;
 		}
 
-		BotSeek( self, dir );
+		self->botMind->cmdBuffer.forwardmove = 0;
+		self->botMind->cmdBuffer.rightmove = 0;
 		// if we have not moved much for some time, let's propagate
 		// a failure status, so we can find another goal
 		TraceBotMoveFailure( self, "obstacle avoidance" );

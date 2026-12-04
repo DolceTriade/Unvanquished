@@ -68,11 +68,12 @@ float TeammateTraffic( const TrafficSnapshot &snapshot, int clientNum, dtPolyRef
 	return total->second - ( own == ownCosts.end() ? 0.0f : own->second );
 }
 
-class TrafficQueryFilter final : public dtQueryFilter
+class BotRouteQueryFilter final : public dtQueryFilter
 {
 public:
-	TrafficQueryFilter( const dtQueryFilter &base, const TrafficSnapshot &snapshot, int clientNum, float strength )
-		: dtQueryFilter( base ), snapshot( snapshot ), clientNum( clientNum ), strength( strength ) {}
+	BotRouteQueryFilter( const dtQueryFilter &base, const Bot_t *bot,
+	                     const TrafficSnapshot *snapshot, int clientNum, float strength )
+		: dtQueryFilter( base ), bot( bot ), snapshot( snapshot ), clientNum( clientNum ), strength( strength ) {}
 
 	float getCost( const float *pa, const float *pb,
 	                const dtPolyRef prevRef, const dtMeshTile *prevTile, const dtPoly *prevPoly,
@@ -81,11 +82,28 @@ public:
 	{
 		const float base = dtQueryFilter::getCost( pa, pb, prevRef, prevTile, prevPoly,
 		                                           curRef, curTile, curPoly, nextRef, nextTile, nextPoly );
-		return base * ( 1.0f + strength * TeammateTraffic( snapshot, clientNum, curRef ) );
+		float cost = base;
+		if ( snapshot && strength > 0.0f )
+		{
+			cost *= 1.0f + strength * TeammateTraffic( *snapshot, clientNum, curRef );
+		}
+		if ( bot && level.time < bot->failedApproachUntil )
+		{
+			for ( dtPolyRef ref : bot->failedApproachPolys )
+			{
+				if ( ref && ref == curRef )
+				{
+					cost *= 100.0f;
+					break;
+				}
+			}
+		}
+		return cost;
 	}
 
 private:
-	const TrafficSnapshot &snapshot;
+	const Bot_t *bot;
+	const TrafficSnapshot *snapshot;
 	int clientNum;
 	float strength;
 };
@@ -193,20 +211,22 @@ dtStatus BotFindPathWithTraffic( Bot_t *bot, dtPolyRef startRef, dtPolyRef endRe
 	                             int *pathCount, int maxPath )
 {
 	const float strength = g_bot_trafficCost.Get();
-	if ( strength <= 0.0f || startRef == endRef || !g_entities[bot->clientNum].client )
+	const bool avoidFailedApproach = bot && level.time < bot->failedApproachUntil;
+	const bool hasClient = bot && g_entities[bot->clientNum].client;
+	const TrafficSnapshot *snapshot = nullptr;
+	if ( strength > 0.0f && hasClient && startRef != endRef )
+	{
+		const TrafficSnapshot &candidate = GetTrafficSnapshot( bot );
+		if ( !candidate.total.empty() ) snapshot = &candidate;
+	}
+	if ( !avoidFailedApproach && !snapshot )
 	{
 		return bot->nav->query->findPath( startRef, endRef, start, end,
 		                                 &bot->filter, path, pathCount, maxPath );
 	}
-	const TrafficSnapshot &snapshot = GetTrafficSnapshot( bot );
-	if ( snapshot.total.empty() )
-	{
-		return bot->nav->query->findPath( startRef, endRef, start, end,
-		                                 &bot->filter, path, pathCount, maxPath );
-	}
-	TrafficQueryFilter trafficFilter( bot->filter, snapshot, bot->clientNum, strength );
+	BotRouteQueryFilter routeFilter( bot->filter, bot, snapshot, bot->clientNum, strength );
 	dtStatus status = bot->nav->query->findPath( startRef, endRef, start, end,
-	                                            &trafficFilter, path, pathCount, maxPath );
+	                                            &routeFilter, path, pathCount, maxPath );
 	const bool complete = !dtStatusFailed( status )
 	                   && !dtStatusDetail( status, DT_PARTIAL_RESULT )
 	                   && !dtStatusDetail( status, DT_BUFFER_TOO_SMALL )
@@ -214,6 +234,17 @@ dtStatus BotFindPathWithTraffic( Bot_t *bot, dtPolyRef startRef, dtPolyRef endRe
 	if ( complete )
 	{
 		return status;
+	}
+	if ( avoidFailedApproach && snapshot )
+	{
+		BotRouteQueryFilter avoidanceOnly( bot->filter, bot, nullptr, bot->clientNum, 0.0f );
+		status = bot->nav->query->findPath( startRef, endRef, start, end,
+		                                  &avoidanceOnly, path, pathCount, maxPath );
+		const bool avoidanceComplete = !dtStatusFailed( status )
+		                            && !dtStatusDetail( status, DT_PARTIAL_RESULT )
+		                            && !dtStatusDetail( status, DT_BUFFER_TOO_SMALL )
+		                            && *pathCount > 0 && path[ *pathCount - 1 ] == endRef;
+		if ( avoidanceComplete ) return status;
 	}
 
 	// Congestion is advisory: retry with Detour's original area costs on every

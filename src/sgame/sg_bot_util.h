@@ -129,6 +129,7 @@ void         G_BotNavInit( int generateNeeded );
 void         G_BotNavCleanup();
 bool     FindRouteToTarget( gentity_t *self, botTarget_t target, bool allowPartial );
 bool         BotMoveToGoal( gentity_t *self );
+bool         BotFightMoveToGoal( gentity_t *self, const gentity_t *target );
 void         BotMoveUpward( gentity_t *self, glm::vec3 target );
 
 // local navigation

@@ -36,6 +36,8 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 #include "bot_api.h"
 #include "sgame/sg_local.h"
 
+#include <algorithm>
+
 Bot_t agents[ MAX_CLIENTS ];
 
 /*
@@ -144,11 +146,30 @@ void G_BotSetNavMesh( gentity_t *ent )
 	bot.clientNum = ent->num();
 	bot.needReplan = true;
 	bot.trafficReplanTime = 0;
+	bot.failedApproachPolys.fill( 0 );
+	bot.failedApproachUntil = 0;
 	bot.offMesh = false;
 	bot.failedNavconUntil = 0;
 	bot.failedNavconPoly = 0;
 	bot.numCorners = 0;
 	memset( bot.routeResults, 0, sizeof( bot.routeResults ) );
+}
+
+void BotReportBlockedApproach( int botClientNum )
+{
+	if ( botClientNum < 0 || botClientNum >= MAX_CLIENTS ) return;
+	Bot_t &bot = agents[ botClientNum ];
+	if ( level.time < bot.failedApproachUntil ) return;
+	const dtPolyRef *path = bot.corridor.getPath();
+	const int pathCount = bot.corridor.getPathCount();
+	if ( !bot.nav || !path || pathCount < 2 ) return;
+
+	bot.failedApproachPolys.fill( 0 );
+	const int count = std::min( static_cast<int>( bot.failedApproachPolys.size() ), pathCount - 1 );
+	for ( int i = 0; i < count; ++i ) bot.failedApproachPolys[i] = path[i + 1];
+	bot.failedApproachUntil = level.time + 4000;
+	bot.needReplan = true;
+	bot.trafficReplanTime = 0;
 }
 
 static void GetEntPosition( int num, rVec &pos )

@@ -992,7 +992,7 @@ static AINodeStatus_t BotFightAsShrike( gentity_t *self )
 
 	BotWalk( self, false );
 	BotAimAtEnemy( self );
-	BotMoveInDir( self, MOVE_FORWARD );
+	BotFightMoveToGoal( self, mind.goal.getTargetedEntity() );
 
 	// A running hop gives the Shrike room to aim down and boost into melee.
 	// Only commit along a direct route and while moving toward the target.
@@ -1267,7 +1267,7 @@ AINodeStatus_t BotActionFight( gentity_t *self, AIGenericNode_t *node )
 	// human weapon or has a direct navmesh path
 
 	BotAimAtEnemy( self );
-	BotMoveInDir( self, MOVE_FORWARD );
+	BotFightMoveToGoal( self, mind->goal.getTargetedEntity() );
 
 	if ( inAttackRange || ( self->client->ps.weapon == WP_PAIN_SAW &&
 	                        self->botMind->goal.getTargetedEntity()->client &&

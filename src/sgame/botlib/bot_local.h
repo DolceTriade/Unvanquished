@@ -46,6 +46,8 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 #include "bot_types.h"
 #include "bot_api.h"
 #include "shared/bot_nav_shared.h"
+
+#include <array>
 #include "bot_convert.h"
 
 const int MAX_NAV_DATA = 16;
@@ -185,6 +187,8 @@ struct Bot_t
 	int               clientNum;
 	bool              needReplan;
 	int               trafficReplanTime;
+	std::array<dtPolyRef, 6> failedApproachPolys{};
+	int               failedApproachUntil = 0;
 	// should be rVec cornerVerts[ MAX_CORNERS ]
 	float             cornerVerts[ MAX_CORNERS * 3 ];
 	unsigned char     cornerFlags[ MAX_CORNERS ];
@@ -234,6 +238,7 @@ bool         BotFindNearestPoly( Bot_t *bot, rVec coord, dtPolyRef *nearestPoly,
 bool         FindRoute( Bot_t *bot, rVec s, botRouteTargetInternal target, bool allowPartial );
 void         BotResetTrafficSnapshots();
 bool         BotShouldReplanForTraffic( Bot_t *bot );
+void         BotReportBlockedApproach( int botClientNum );
 dtStatus     BotFindPathWithTraffic( Bot_t *bot, dtPolyRef startRef, dtPolyRef endRef,
 	                                 const rVec &start, const rVec &end, dtPolyRef *path,
 	                                 int *pathCount, int maxPath );
