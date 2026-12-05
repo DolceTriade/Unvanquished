@@ -34,6 +34,7 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 #include "common/Common.h"
 #include "bot_local.h"
 #include "sgame/sg_local.h"
+#include "sgame/sg_bot_public.h"
 
 #include <unordered_map>
 
@@ -504,9 +505,17 @@ bool FindRoute( Bot_t *bot, rVec s, botRouteTargetInternal rtarget, bool allowPa
 	int pathNumPolys;
 
 	InvalidateRouteResults( bot );
+	const bool traceRoute = G_BotTraceClient() == bot->clientNum;
 
 	if ( !BotFindNearestPoly( bot, s, &startRef, start ) )
 	{
+		if ( traceRoute )
+		{
+			glm::vec3 startPosition = s.ToQuake();
+			Log::defaultLogger.WithoutSuppression().Notice(
+				"bot %d route setup failed: could not find start nav polygon at (%.0f %.0f %.0f)",
+				bot->clientNum, startPosition.x, startPosition.y, startPosition.z );
+		}
 		return false;
 	}
 
@@ -515,6 +524,13 @@ bool FindRoute( Bot_t *bot, rVec s, botRouteTargetInternal rtarget, bool allowPa
 
 	if ( dtStatusFailed( status ) || !endRef )
 	{
+		if ( traceRoute )
+		{
+			glm::vec3 extents = rtarget.polyExtents.ToQuake();
+			Log::defaultLogger.WithoutSuppression().Notice(
+				"bot %d route setup failed: target did not project to navmesh (status 0x%x, extents %.0f %.0f %.0f)",
+				bot->clientNum, status, extents.x, extents.y, extents.z );
+		}
 		return false;
 	}
 
@@ -525,11 +541,25 @@ bool FindRoute( Bot_t *bot, rVec s, botRouteTargetInternal rtarget, bool allowPa
 	{
 		if ( dtStatusFailed( res->status ) )
 		{
+			if ( traceRoute )
+			{
+				Log::defaultLogger.WithoutSuppression().Notice(
+					"bot %d route setup failed: cached path search failure (status 0x%x, start poly %llu, target poly %llu)",
+					bot->clientNum, res->status, static_cast<unsigned long long>( startRef ),
+					static_cast<unsigned long long>( endRef ) );
+			}
 			return false;
 		}
 
 		if ( dtStatusDetail( res->status, DT_PARTIAL_RESULT ) && !allowPartial )
 		{
+			if ( traceRoute )
+			{
+				Log::defaultLogger.WithoutSuppression().Notice(
+					"bot %d route setup failed: cached path is partial (start poly %llu, target poly %llu)",
+					bot->clientNum, static_cast<unsigned long long>( startRef ),
+					static_cast<unsigned long long>( endRef ) );
+			}
 			return false;
 		}
 	}
@@ -541,6 +571,14 @@ bool FindRoute( Bot_t *bot, rVec s, botRouteTargetInternal rtarget, bool allowPa
 
 	if ( dtStatusFailed( status ) )
 	{
+		if ( traceRoute )
+		{
+			Log::defaultLogger.WithoutSuppression().Notice(
+				"bot %d route setup failed: path search returned failure (status 0x%x, start poly %llu, target poly %llu, partial %d, buffer too small %d)",
+				bot->clientNum, status, static_cast<unsigned long long>( startRef ),
+				static_cast<unsigned long long>( endRef ),
+				dtStatusDetail( status, DT_PARTIAL_RESULT ), dtStatusDetail( status, DT_BUFFER_TOO_SMALL ) );
+		}
 		return false;
 	}
 
@@ -549,6 +587,14 @@ bool FindRoute( Bot_t *bot, rVec s, botRouteTargetInternal rtarget, bool allowPa
 	                       || dtStatusDetail( status, DT_BUFFER_TOO_SMALL )
 	                       || pathPolys[ pathNumPolys - 1 ] != endRef ) ) )
 	{
+		if ( traceRoute )
+		{
+			Log::defaultLogger.WithoutSuppression().Notice(
+				"bot %d route setup failed: path did not reach target (status 0x%x, path polygons %d, start poly %llu, target poly %llu, partial %d, buffer too small %d)",
+				bot->clientNum, status, pathNumPolys, static_cast<unsigned long long>( startRef ),
+				static_cast<unsigned long long>( endRef ),
+				dtStatusDetail( status, DT_PARTIAL_RESULT ), dtStatusDetail( status, DT_BUFFER_TOO_SMALL ) );
+		}
 		return false;
 	}
 

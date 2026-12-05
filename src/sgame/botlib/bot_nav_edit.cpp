@@ -69,11 +69,214 @@ static bool GetPointPointedTo( NavData_t *nav, dtQueryFilter &filter, rVec &p )
 	             CONTENTS_SOLID | CONTENTS_PLAYERCLIP, 0, traceType_t::TT_AABB );
 
 	rVec pos(VEC2GLM( trace.endpos ));
-	if ( dtStatusFailed( nav->query->findNearestPoly( pos, extents, &filter, &nearRef, p ) ) )
+	if ( dtStatusFailed( nav->query->findNearestPoly( pos, extents, &filter, &nearRef, p ) ) || !nearRef )
 	{
 		return false;
 	}
 
+	return true;
+}
+
+// Check the Detour links created by the tile rebuild. A successful nearest-poly
+// pick is not enough: the off-mesh connection may still fail to attach.
+static bool NavconEndpointLinks( NavData_t *nav, const OffMeshConnection &connection,
+                                 bool &startLinked, bool &endLinked )
+{
+	startLinked = endLinked = false;
+	if ( !nav || !nav->mesh ) return false;
+	int x, y;
+	nav->mesh->calcTileLoc( connection.start, &x, &y );
+	const dtMeshTile *tiles[ 32 ];
+	const int count = nav->mesh->getTilesAt( x, y, tiles, 32 );
+	for ( int t = 0; t < count; ++t )
+	{
+		const dtMeshTile &tile = *tiles[ t ];
+		for ( int j = 0; j < tile.header->offMeshConCount; ++j )
+		{
+			const dtOffMeshConnection &con = tile.offMeshCons[ j ];
+			const float *start = connection.start;
+			const float *end = connection.end;
+			if ( con.rad != connection.radius || !std::equal( start, start + 3, con.pos )
+			     || !std::equal( end, end + 3, con.pos + 3 ) )
+			{
+				continue;
+			}
+			bool entry = false, exit = false;
+			const dtPoly &poly = tile.polys[ con.poly ];
+			for ( unsigned link = poly.firstLink; link != DT_NULL_LINK; link = tile.links[ link ].next )
+			{
+				const dtLink &edge = tile.links[ link ];
+				if ( nav->mesh->isValidPolyRef( edge.ref ) )
+				{
+					entry |= edge.edge == 0;
+					exit |= edge.edge == 1;
+				}
+			}
+			startLinked |= entry;
+			endLinked |= exit;
+			if ( entry && exit )
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+// Detour stores both outgoing links on the connection polygon in the start
+// tile. Inserting that tile also attaches links to loaded neighboring tiles.
+static bool AddNavcon( NavData_t *nav, const dtQueryFilter &filter, const OffMeshConnection &original )
+{
+	auto &connections = nav->process.con;
+	const int index = connections.offMeshConCount;
+	if ( !connections.addConnection( original ) )
+	{
+		return false;
+	}
+
+	const char *name = BG_Class( nav->species )->name;
+	int previousX, previousY;
+	nav->mesh->calcTileLoc( original.start, &previousX, &previousY );
+	auto rebuild = [&]( const OffMeshConnection &candidate )
+	{
+		float *vertices = connections.verts + index * 6;
+		const float *start = candidate.start;
+		const float *end = candidate.end;
+		std::copy_n( start, 3, vertices );
+		std::copy_n( end, 3, vertices + 3 );
+
+		int x, y;
+		nav->mesh->calcTileLoc( start, &x, &y );
+		if ( x != previousX || y != previousY )
+		{
+			nav->cache->buildNavMeshTilesAt( previousX, previousY, nav->mesh );
+		}
+		previousX = x;
+		previousY = y;
+		nav->cache->buildNavMeshTilesAt( x, y, nav->mesh );
+	};
+
+	rebuild( original );
+	bool startLinked, endLinked;
+	if ( NavconEndpointLinks( nav, original, startLinked, endLinked ) )
+	{
+		return true;
+	}
+
+	constexpr float snapDistance = 50.0f;
+	auto candidates = [&]( const rVec &point, bool linked )
+	{
+		std::vector<rVec> points{ point };
+		if ( linked )
+		{
+			return points;
+		}
+
+		const rVec extents( snapDistance, snapDistance, snapDistance );
+		dtPolyRef refs[ 64 ];
+		int count = 0;
+		if ( dtStatusFailed( nav->query->queryPolygons( point, extents, &filter, refs, &count, 64 ) ) )
+		{
+			return points;
+		}
+		auto add = [&]( const rVec &candidate )
+		{
+			if ( DistanceSquared( point, candidate ) <= snapDistance * snapDistance &&
+			     std::none_of( points.begin(), points.end(), [&]( const rVec &existing )
+			     {
+				     return DistanceSquared( existing, candidate ) < 0.01f;
+			     } ) )
+			{
+				points.push_back( candidate );
+			}
+		};
+		for ( int i = 0; i < count; ++i )
+		{
+			const dtMeshTile *tile;
+			const dtPoly *poly;
+			if ( dtStatusFailed( nav->mesh->getTileAndPolyByRef( refs[ i ], &tile, &poly ) )
+			     || poly->getType() != DT_POLYTYPE_GROUND )
+			{
+				continue;
+			}
+			rVec closest;
+			if ( dtStatusSucceed( nav->query->closestPointOnPoly( refs[ i ], point, closest, nullptr ) ) )
+			{
+				add( closest );
+				// Also try just inside the polygon when the projection lands on a seam.
+				rVec inset;
+				for ( int axis = 0; axis < 3; ++axis )
+				{
+					float sum = 0;
+					for ( int v = 0; v < poly->vertCount; ++v )
+					{
+						sum += tile->verts[ poly->verts[ v ] * 3 + axis ];
+					}
+					inset[ axis ] = 0.9f * closest[ axis ] + 0.1f * sum / poly->vertCount;
+				}
+				rVec surface;
+				if ( dtStatusSucceed( nav->query->closestPointOnPoly( refs[ i ], inset, surface, nullptr ) ) )
+				{
+					add( surface );
+				}
+			}
+		}
+		std::stable_sort( points.begin(), points.end(), [&]( const rVec &a, const rVec &b )
+		{
+			return DistanceSquared( point, a ) < DistanceSquared( point, b );
+		} );
+		if ( points.size() > 6 )
+		{
+			points.resize( 6 );
+		}
+		return points;
+	};
+
+	const auto starts = candidates( original.start, startLinked );
+	const auto ends = candidates( original.end, endLinked );
+	struct Attempt
+	{
+		rVec start, end;
+		float distanceSquared;
+	};
+	std::vector<Attempt> attempts;
+	for ( const rVec &start : starts )
+	{
+		for ( const rVec &end : ends )
+		{
+			const float distance = DistanceSquared( start, original.start ) + DistanceSquared( end, original.end );
+			if ( distance > 0 )
+			{
+				attempts.push_back( { start, end, distance } );
+			}
+		}
+	}
+	std::stable_sort( attempts.begin(), attempts.end(), []( const Attempt &a, const Attempt &b )
+	{
+		return a.distanceSquared < b.distanceSquared;
+	} );
+	for ( const auto &attempt : attempts )
+	{
+		OffMeshConnection candidate = original;
+		candidate.start = attempt.start;
+		candidate.end = attempt.end;
+		rebuild( candidate );
+		if ( NavconEndpointLinks( nav, candidate, startLinked, endLinked ) )
+		{
+			Log::Notice( "%s: snapped navcon to linked polygons (start moved %.1f units, end moved %.1f units)",
+			             name, std::sqrt( DistanceSquared( original.start, candidate.start ) ),
+			             std::sqrt( DistanceSquared( original.end, candidate.end ) ) );
+			return true;
+		}
+	}
+
+	if ( !attempts.empty() )
+	{
+		rebuild( original );
+		NavconEndpointLinks( nav, original, startLinked, endLinked );
+	}
+	Log::Warn( "%s: kept original navcon (start %s, end %s); no nearby candidate linked",
+	           name, startLinked ? "linked" : "unlinked", endLinked ? "linked" : "unlinked" );
 	return true;
 }
 
@@ -441,25 +644,9 @@ public:
 
 			if ( GetPointPointedTo( cmd.nav, cmd.filter, cmd.pc.end ) )
 			{
-				cmd.nav->process.con.addConnection( cmd.pc );
-
-				rVec boxMins, boxMaxs;
-				for ( int i = 0; i < 3; i++ )
+				if ( !AddNavcon( cmd.nav, cmd.filter, cmd.pc ) )
 				{
-					std::tie( boxMins[ i ], boxMaxs[ i ] ) = std::minmax( cmd.pc.start[ i ], cmd.pc.end[ i ] );
-				}
-
-				boxMins[ 1 ] -= 10;
-				boxMaxs[ 1 ] += 10;
-
-				// rebuild affected tiles
-				dtCompressedTileRef refs[ 32 ];
-				int tc = 0;
-				cmd.nav->cache->queryTiles( boxMins, boxMaxs, refs, &tc, 32 );
-
-				for ( int k = 0; k < tc; k++ )
-				{
-					cmd.nav->cache->buildNavMeshTile( refs[ k ], cmd.nav->mesh );
+					Print( "Navcon limit reached" );
 				}
 
 				cmd.offBegin = false;
@@ -496,7 +683,7 @@ public:
 	{
 		if ( args.Argc() < 2 )
 		{
-			Print( "Usage: navconui start <oneway|twoway> <radius> <walk|jetpack|luaFunction> <class...> | end | save <class...> | cancel" );
+			Print( "Usage: navconui start <oneway|twoway> <radius> <walk|jetpack|luaFunction> <class...> | end | save <class...> | delete <class...> | cancel" );
 			return;
 		}
 		const std::string action = args.Argv( 1 );
@@ -580,6 +767,66 @@ public:
 			Print( "Saved navcons for %d selected meshes", saved );
 			return;
 		}
+		if ( action == "delete" )
+		{
+			G_BotNavInit( 0 );
+			int deleted = 0;
+			for ( int a = 2; a < args.Argc(); ++a )
+			{
+				const std::string name = args.Argv( a );
+				for ( int i = 0; i < numNavData; ++i )
+				{
+					NavData_t *nav = &BotNavData[ i ];
+					if ( Q_stricmp( BG_Class( nav->species )->name, name.c_str() ) )
+					{
+						continue;
+					}
+					OffMeshConnections &cons = nav->process.con;
+					rVec mins, maxs;
+					bool haveBounds = false;
+					for ( int c = 0; c < cons.offMeshConCount; ++c )
+					{
+						for ( int v = 0; v < 2; ++v )
+						{
+							rVec point = rVec::Load( &cons.verts[ c * 6 + v * 3 ] );
+							if ( !haveBounds )
+							{
+								mins = maxs = point;
+								haveBounds = true;
+							}
+							else
+							{
+								for ( int axis = 0; axis < 3; ++axis )
+								{
+									mins[ axis ] = std::min( mins[ axis ], point[ axis ] );
+									maxs[ axis ] = std::max( maxs[ axis ], point[ axis ] );
+								}
+							}
+						}
+					}
+					while ( cons.offMeshConCount > 0 )
+					{
+						cons.delConnection( cons.offMeshConCount - 1 );
+					}
+					if ( haveBounds && nav->cache && nav->mesh )
+					{
+						mins[ 1 ] -= 10;
+						maxs[ 1 ] += 10;
+						dtCompressedTileRef refs[ 32 ];
+						int count = 0;
+						nav->cache->queryTiles( mins, maxs, refs, &count, 32 );
+						for ( int k = 0; k < count; ++k )
+						{
+							nav->cache->buildNavMeshTile( refs[ k ], nav->mesh );
+						}
+					}
+					++deleted;
+					break;
+				}
+			}
+			Print( "Deleted navcons from %d selected meshes (unsaved)", deleted );
+			return;
+		}
 		if ( action == "end" && bulkNavcon.ready )
 		{
 			int added = 0;
@@ -592,17 +839,11 @@ public:
 					Print( "Skipped %s: endpoint is outside its navmesh", BG_Class( entry.nav->species )->name );
 					continue;
 				}
-				if ( !entry.nav->process.con.addConnection( connection ) )
+				if ( !AddNavcon( entry.nav, bulkNavcon.filter, connection ) )
 				{
 					Print( "Skipped %s: navcon limit reached", BG_Class( entry.nav->species )->name );
 					continue;
 				}
-				rVec mins, maxs;
-				for ( int k = 0; k < 3; ++k ) std::tie( mins[k], maxs[k] ) = std::minmax( connection.start[k], connection.end[k] );
-				mins[1] -= 10; maxs[1] += 10;
-				dtCompressedTileRef refs[32]; int count = 0;
-				entry.nav->cache->queryTiles( mins, maxs, refs, &count, 32 );
-				for ( int k = 0; k < count; ++k ) entry.nav->cache->buildNavMeshTile( refs[k], entry.nav->mesh );
 				++added;
 			}
 			Print( "Added navcon to %d selected meshes (unsaved)", added );
