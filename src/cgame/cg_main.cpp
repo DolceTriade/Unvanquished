@@ -1132,7 +1132,7 @@ static void GenerateNavmeshes()
 {
 	std::string mapName = Cvar::GetValue( "mapname" );
 	std::bitset<PCL_NUM_CLASSES> missing;
-	NavgenConfig config = ReadNavgenConfig( mapName );
+	NavgenConfigs configs = ReadNavgenConfigs( mapName );
 	bool reduceTypes;
 	if ( !Cvar::ParseCvarValue( Cvar::GetValue( "g_bot_navmeshReduceTypes" ), reduceTypes ) )
 	{
@@ -1149,7 +1149,7 @@ static void GenerateNavmeshes()
 			continue;
 		}
 		NavMeshSetHeader header;
-		std::string error = GetNavmeshHeader( f, config, header, mapName );
+		std::string error = GetNavmeshHeader( f, configs[species], header, mapName );
 		if ( !error.empty() )
 		{
 			Log::Notice( "Existing navmesh file %s can't be used: %s", filename, error );

@@ -956,7 +956,7 @@ bool G_BotReloadNavcons()
 	}
 	for ( int i = 0; i < numNavData; ++i )
 	{
-		const OffMeshConnections &connections = BotNavData[ i ].process.con;
+		const OffMeshConnections &connections = BotNavData[ i ].process->con;
 		for ( int j = 0; j < connections.offMeshConCount; ++j )
 		{
 			const std::string &name = connections.luaFunctions[ j ];

@@ -127,7 +127,7 @@ static bool NavconEndpointLinks( NavData_t *nav, const OffMeshConnection &connec
 // tile. Inserting that tile also attaches links to loaded neighboring tiles.
 static bool AddNavcon( NavData_t *nav, const dtQueryFilter &filter, const OffMeshConnection &original )
 {
-	auto &connections = nav->process.con;
+	auto &connections = nav->process->con;
 	const int index = connections.offMeshConCount;
 	if ( !connections.addConnection( original ) )
 	{
@@ -781,7 +781,7 @@ public:
 					{
 						continue;
 					}
-					OffMeshConnections &cons = nav->process.con;
+					OffMeshConnections &cons = nav->process->con;
 					rVec mins, maxs;
 					bool haveBounds = false;
 					for ( int c = 0; c < cons.offMeshConCount; ++c )
@@ -900,7 +900,7 @@ public:
 			return;
 		}
 
-		OffMeshConnections &cons = cmd.nav->process.con;
+		OffMeshConnections &cons = cmd.nav->process->con;
 		rVec targetPoint;
 		if ( GetPointPointedTo( cmd.nav, cmd.filter, targetPoint ) )
 		{
@@ -943,7 +943,7 @@ public:
 			return;
 		}
 
-		OffMeshConnections &cons = cmd.nav->process.con;
+		OffMeshConnections &cons = cmd.nav->process->con;
 		rVec targetPoint;
 		if ( GetPointPointedTo( cmd.nav, cmd.filter, targetPoint ) )
 		{

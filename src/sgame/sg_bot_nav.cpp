@@ -224,13 +224,14 @@ static Cvar::Cvar<int> g_bot_navgen_maxThreads(
 	Cvar::NONE, 1);
 
 // blocks the main thread!
-void G_BlockingGenerateNavmesh( std::bitset<PCL_NUM_CLASSES> classes )
+std::bitset<PCL_NUM_CLASSES> G_BlockingGenerateNavmesh( std::bitset<PCL_NUM_CLASSES> classes )
 {
 	std::string mapName = Cvar::GetValue( "mapname" );
 	NavmeshGenerator navgen;
 	navgen.LoadMapAndEnqueueTasks( mapName, classes );
 	navgen.StartBackgroundThreads( g_bot_navgen_maxThreads.Get() );
 	navgen.WaitInMainThread( []( float ) {} );
+	return navgen.WrittenMeshes();
 }
 
 // TODO: Latch(), when supported in gamelogic
@@ -369,11 +370,11 @@ void G_BotNavInit( int generateNeeded )
 
 	std::bitset<PCL_NUM_CLASSES> missing;
 	std::string mapName = Cvar::GetValue( "mapname" );
-	NavgenConfig config = ReadNavgenConfig( mapName );
+	NavgenConfigs configs = ReadNavgenConfigs( mapName );
 
 	for ( class_t i : RequiredNavmeshes( g_bot_navmeshReduceTypes.Get() ) )
 	{
-		switch ( G_BotSetupNav( config, i ) )
+		switch ( G_BotSetupNav( configs[i], i ) )
 		{
 		case navMeshStatus_t::UNINITIALIZED:
 			if ( generateNeeded )

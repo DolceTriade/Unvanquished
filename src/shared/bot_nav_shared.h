@@ -36,6 +36,8 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 #ifndef SHARED_BOT_NAV_SHARED_H_
 #define SHARED_BOT_NAV_SHARED_H_
 
+#include <array>
+
 #include "DetourCommon.h"
 #include "DetourNavMesh.h"
 #include "DetourNavMeshBuilder.h"
@@ -108,7 +110,8 @@ struct NavMeshSetHeader
 };
 
 NavgenMapIdentification GetNavgenMapId( Str::StringRef mapName );
-NavgenConfig ReadNavgenConfig( Str::StringRef mapName );
+using NavgenConfigs = std::array<NavgenConfig, PCL_NUM_CLASSES>;
+NavgenConfigs ReadNavgenConfigs( Str::StringRef mapName );
 std::string GetNavmeshHeader(
 	fileHandle_t f, const NavgenConfig& config, NavMeshSetHeader& header, Str::StringRef mapName );
 

@@ -306,13 +306,13 @@ const char *G_BotNavconHandler( int botClientNum )
 
 	const dtOffMeshConnection *connection = bot->nav->mesh->getOffMeshConnectionByRef( bot->offMeshPoly );
 	if ( !connection || !connection->userId ||
-	     connection->userId > static_cast<unsigned int>( bot->nav->process.con.offMeshConCount ) )
+	     connection->userId > static_cast<unsigned int>( bot->nav->process->con.offMeshConCount ) )
 	{
 		return nullptr;
 	}
 
 	// Detour user IDs are 1-based; luaFunctions is a 0-based array.
-	const std::string &name = bot->nav->process.con.luaFunctions[ connection->userId - 1 ];
+	const std::string &name = bot->nav->process->con.luaFunctions[ connection->userId - 1 ];
 	if ( !name.empty() && bot->failedNavconPoly == bot->offMeshPoly )
 	{
 		// Let the normal behavior and native off-mesh traversal recover from a
@@ -600,6 +600,59 @@ bool G_BotNavTrace( int botClientNum, botTrace_t *trace, const glm::vec3& start,
 std::map<int, saved_obstacle_t> savedObstacles;
 std::map<int, std::array<dtObstacleRef, MAX_NAV_DATA>> obstacleHandles; // handles of detour's obstacles, if any
 
+static dtStatus AddNavObstacle( NavData_t &nav, const glm::vec3 &qmins, const glm::vec3 &qmaxs,
+                                dtObstacleRef *handle )
+{
+	const dtTileCacheParams *params = nav.cache->getParams();
+	float offset = params->walkableRadius;
+
+	rVec rmins(qmins);
+	rVec rmaxs(qmaxs);
+
+	// offset bbox by agent radius like the navigation mesh was originally made
+	rmins[ 0 ] -= offset;
+	rmins[ 2 ] -= offset;
+
+	rmaxs[ 0 ] += offset;
+	rmaxs[ 2 ] += offset;
+
+	// offset mins down by agent height so obstacles placed on ledges are handled correctly
+	rmins[ 1 ] -= params->walkableHeight;
+
+	return nav.cache->addBoxObstacle( rmins, rmaxs, handle );
+}
+
+bool BotRestoreNavObstacles( NavData_t &nav, int navIndex )
+{
+	std::map<int, dtObstacleRef> replacementHandles;
+	for ( const auto &entry : savedObstacles )
+	{
+		const auto &box = entry.second.bbox;
+		dtObstacleRef handle = 0;
+		if ( dtStatusFailed( AddNavObstacle( nav, box.mins, box.maxs, &handle ) ) )
+			return false;
+
+		// Drain each request so the tile cache's fixed request and update
+		// queues cannot overflow while restoring a busy map.
+		bool upToDate = false;
+		while ( !upToDate )
+		{
+			if ( dtStatusFailed( nav.cache->update( 0, nav.mesh, &upToDate ) ) )
+				return false;
+		}
+		replacementHandles.emplace( entry.first, handle );
+	}
+
+	for ( const auto &entry : replacementHandles )
+	{
+		auto result = obstacleHandles.emplace( entry.first, std::array<dtObstacleRef, MAX_NAV_DATA>{} );
+		if ( result.second )
+			result.first->second.fill( static_cast<dtObstacleRef>( -1 ) );
+		result.first->second[navIndex] = entry.second;
+	}
+	return true;
+}
+
 void G_BotAddObstacle( const glm::vec3 &qmins, const glm::vec3 &qmaxs, int obstacleNum )
 {
 	savedObstacles[obstacleNum] = { navMeshLoaded == navMeshStatus_t::LOADED, { qmins, qmaxs } };
@@ -614,24 +667,7 @@ void G_BotAddObstacle( const glm::vec3 &qmins, const glm::vec3 &qmaxs, int obsta
 	{
 		NavData_t *nav = &BotNavData[ i ];
 
-		const dtTileCacheParams *params = nav->cache->getParams();
-		float offset = params->walkableRadius;
-
-		rVec rmins(qmins);
-		rVec rmaxs(qmaxs);
-
-		// offset bbox by agent radius like the navigation mesh was originally made
-		rmins[ 0 ] -= offset;
-		rmins[ 2 ] -= offset;
-
-		rmaxs[ 0 ] += offset;
-		rmaxs[ 2 ] += offset;
-
-		// offset mins down by agent height so obstacles placed on ledges are handled correctly
-		rmins[ 1 ] -= params->walkableHeight;
-
-		// FIXME: check error of addBoxObstacle
-		nav->cache->addBoxObstacle( rmins, rmaxs, &handles[i] );
+		AddNavObstacle( *nav, qmins, qmaxs, &handles[i] );
 	}
 	auto result = obstacleHandles.insert({obstacleNum, std::move(handles)});
 	if ( !result.second )

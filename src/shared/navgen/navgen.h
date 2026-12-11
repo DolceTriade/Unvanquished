@@ -138,6 +138,7 @@ struct NavgenStatus
 // for one class_t
 struct NavgenTask {
 	class_t species;
+	Geometry *geometry = nullptr;
 	rcConfig cfg = {};
 	dtTileCacheParams tcparams = {};
 	std::unique_ptr<dtTileCache> tileCache;
@@ -162,14 +163,12 @@ struct NavgenTask {
 // Public interface to navgen. Rest of this file is internal details
 class NavmeshGenerator {
 private:
-	NavgenConfig config_;
-	// Custom computed config for the map
-	float cellHeight_;
+	NavgenConfigs configs_;
 	// Map data
 	std::string mapName_;
 	std::string mapData_;
-	Geometry geo_;
-	NavgenStatus initStatus_;
+	// One geometry per combination of caulk, sky, and patch settings.
+	std::array<std::unique_ptr<Geometry>, 8> geometry_;
 
 	std::vector<std::unique_ptr<NavgenTask>> taskQueue_;
 
@@ -178,12 +177,13 @@ private:
 
 	// Map geometry loading
 	void LoadBSP();
-	void LoadGeometry();
-	void LoadTris(std::vector<float>& verts, std::vector<int>& tris);
+	std::unique_ptr<Geometry> LoadGeometry( const NavgenConfig &config );
+	void LoadTris(std::vector<float>& verts, std::vector<int>& tris, const NavgenConfig &config );
 	// in principle mapName could be different from the current map, if the necessary pak is loaded
 	void LoadMap(Str::StringRef mapName);
 
 	void WriteFile(const NavgenTask& t);
+	std::bitset<PCL_NUM_CLASSES> writtenMeshes_;
 
 public:
 	~NavmeshGenerator();
@@ -210,6 +210,7 @@ private:
 public:
 	void StartBackgroundThreads(int numBackgroundThreads);
 	void WaitInMainThread(std::function<void(float)> progressCallback);
+	const std::bitset<PCL_NUM_CLASSES>& WrittenMeshes() const { return writtenMeshes_; }
 	bool ThreadsDone();
 	bool HandleFinishedTasks();
 

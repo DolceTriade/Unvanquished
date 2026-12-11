@@ -198,9 +198,22 @@ static void ParseOption( Str::StringRef name, Str::StringRef value, Str::StringR
 // filtergaps 1
 // excludeCaulk 0
 // cellheight 2.5
-NavgenConfig ReadNavgenConfig( Str::StringRef mapName )
+// autojump.level4 0.30
+// cellSizeFactor.level0 0.20
+// Any setting can be suffixed with a class name.
+// Class overrides take precedence over the corresponding shared settings.
+// A map-specific override replaces the matching default class override.
+NavgenConfigs ReadNavgenConfigs( Str::StringRef mapName )
 {
-	NavgenConfig config = NavgenConfig::Default();
+	struct ClassOverride
+	{
+		class_t species;
+		std::string option;
+		std::string value;
+		std::string path;
+	};
+	NavgenConfig shared = NavgenConfig::Default();
+	std::vector<ClassOverride> overrides;
 	for ( const std::string &path :
 			{ std::string( "default.navcfg" ), Str::Format( "maps/%s.navcfg", mapName ) } )
 	{
@@ -230,7 +243,23 @@ NavgenConfig ReadNavgenConfig( Str::StringRef mapName )
 					continue;
 				}
 
-				ParseOption( name, value, path, config );
+				auto separator = name.find( '.' );
+				if ( separator == std::string::npos )
+				{
+					ParseOption( name, value, path, shared );
+				}
+				else
+				{
+					class_t species = BG_ClassByName( name.c_str() + separator + 1 )->number;
+					if ( species == PCL_NONE )
+					{
+						Log::Warn( "%s: unknown navgen class in '%s'", path, name );
+					}
+					else
+					{
+						overrides.push_back( { species, name.substr( 0, separator ), value, path } );
+					}
+				}
 
 				while ( *( token = COM_ParseExt( &p, false ) ) )
 				{
@@ -239,7 +268,13 @@ NavgenConfig ReadNavgenConfig( Str::StringRef mapName )
 			}
 		}
 	}
-	return config;
+	NavgenConfigs configs;
+	configs.fill( shared );
+	for ( const auto &entry : overrides )
+	{
+		ParseOption( entry.option, entry.value, entry.path, configs[entry.species] );
+	}
+	return configs;
 }
 
 // Returns a non-empty string on error

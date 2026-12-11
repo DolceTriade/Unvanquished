@@ -146,7 +146,7 @@ void NavmeshGenerator::WriteFile( const NavgenTask &t ) {
 	header.productVersionHash = ProductVersionHash();
 	header.headerSize = sizeof(header);
 	header.mapId = GetNavgenMapId( mapName_ );
-	header.config = config_;
+	header.config = configs_[t.species];
 
 	SwapNavMeshSetHeader( header );
 
@@ -206,6 +206,7 @@ void NavmeshGenerator::WriteFile( const NavgenTask &t ) {
 		if ( !Write( data.get(), tile->dataSize ) ) return;
 	}
 	trap_FS_FCloseFile( file );
+	writtenMeshes_.set( t.species );
 }
 
 void NavmeshGenerator::LoadBSP()
@@ -223,16 +224,16 @@ void NavmeshGenerator::LoadBSP()
 	}
 	for (int lump: {LUMP_MODELS, LUMP_BRUSHES, LUMP_SHADERS, LUMP_BRUSHSIDES, LUMP_PLANES, LUMP_SURFACES, LUMP_DRAWVERTS})
 	{
-		if ((lump == LUMP_SURFACES || lump == LUMP_DRAWVERTS) && !config_.generatePatchTris)
-		{
-			continue;
-		}
-		unsigned nBytes = header->lumps[lump].fileofs;
-		char *base = &mapData_[0] + header->lumps[lump].filelen;
+		// The offset locates the lump, and the length bounds the swap.
+		const lump_t &data = header->lumps[lump];
+		unsigned nBytes = data.filelen;
+		char *base = &mapData_[0] + data.fileofs;
 		for (unsigned i = 0; i < nBytes; i += 4)
 		{
 			if (lump == LUMP_SHADERS && i % sizeof(dshader_t) < offsetof(dshader_t, surfaceFlags))
+			{
 				continue;
+			}
 			// There is one more exception to 4-byte fields, byte color[4] in drawVert_t, but we don't use it
 #define color DO_NOT_USE_BYTE_SWAPPED
 
@@ -288,7 +289,8 @@ static bool SkipSurface( const NavgenConfig *config, const dshader_t *shader ) {
 
 // TODO: Can this stuff be done using the already-loaded CM data structures
 // (e.g. cbrush_t instead of dbrush_t) instead of reopening the BSP?
-void NavmeshGenerator::LoadTris( std::vector<float> &verts, std::vector<int> &tris ) {
+void NavmeshGenerator::LoadTris( std::vector<float> &verts, std::vector<int> &tris, const NavgenConfig &config )
+{
 	const byte* const cmod_base = reinterpret_cast<const byte*>(mapData_.data());
 	auto& header = *reinterpret_cast<const dheader_t*>(mapData_.data());
 
@@ -301,7 +303,6 @@ void NavmeshGenerator::LoadTris( std::vector<float> &verts, std::vector<int> &tr
 
 	/* get model, index 0 is worldspawn entity */
 	if ( modelsLump.filelen / sizeof(dmodel_t) <= 0 ) {
-		initStatus_ = { NavgenStatus::PERMANENT_FAILURE, "No brushes found" };
 		return;
 	}
 	auto* model = reinterpret_cast<const dmodel_t*>(cmod_base + modelsLump.fileofs);
@@ -333,7 +334,7 @@ void NavmeshGenerator::LoadTris( std::vector<float> &verts, std::vector<int> &tr
 			const dplane_t *plane = &bspPlanes[side->planeNum];
 			const dshader_t* shader = &bspShaders[side->shaderNum];
 
-			if ( SkipSurface( &config_, shader ) )
+			if ( SkipSurface( &config, shader ) )
 			{
 				continue;
 			}
@@ -370,7 +371,7 @@ void NavmeshGenerator::LoadTris( std::vector<float> &verts, std::vector<int> &tr
 		}
 	}
 
-	if ( !config_.generatePatchTris )
+	if ( !config.generatePatchTris || tris.empty() )
 	{
 		return;
 	}
@@ -414,7 +415,7 @@ void NavmeshGenerator::LoadTris( std::vector<float> &verts, std::vector<int> &tr
 			continue;
 		}
 
-		if ( SkipSurface( &config_, surfaceShader ) )
+		if ( SkipSurface( &config, surfaceShader ) )
 		{
 			continue;
 		}
@@ -490,7 +491,7 @@ void NavmeshGenerator::LoadTris( std::vector<float> &verts, std::vector<int> &tr
 	}
 }
 
-void NavmeshGenerator::LoadGeometry()
+std::unique_ptr<Geometry> NavmeshGenerator::LoadGeometry( const NavgenConfig &config )
 {
 	std::vector<float> verts;
 	std::vector<int> tris;
@@ -499,21 +500,26 @@ void NavmeshGenerator::LoadGeometry()
 	int numVerts, numTris;
 
 	//count surfaces
-	LoadTris( verts, tris );
-	if ( initStatus_.code != NavgenStatus::OK ) return;
+	LoadTris( verts, tris, config );
+	if ( tris.empty() )
+	{
+		return nullptr;
+	}
 
 	numTris = tris.size() / 3;
 	numVerts = verts.size() / 3;
 
 	LOG.Debug( "Using %d triangles", numTris );
 
-	geo_.init( &verts[ 0 ], numVerts, &tris[ 0 ], numTris );
+	auto geometry = Util::make_unique<Geometry>();
+	geometry->init( verts.data(), numVerts, tris.data(), numTris );
 
-	rVec mins = rVec::Load( geo_.getMins() );
-	rVec maxs = rVec::Load( geo_.getMaxs() );
+	rVec mins = rVec::Load( geometry->getMins() );
+	rVec maxs = rVec::Load( geometry->getMaxs() );
 
 	LOG.Debug( "Recast world bounds: min (%.0f %.0f %.0f) max (%.0f %.0f %.0f)",
 	           mins[0], mins[1], mins[2], maxs[0], maxs[1], maxs[2] );
+	return geometry;
 }
 
 // Modified version of Recast's rcErodeWalkableArea that uses an AABB instead of a cylindrical radius
@@ -1022,23 +1028,46 @@ std::unique_ptr<NavgenTask> NavmeshGenerator::StartGeneration( class_t species )
 	classAttributes_t const& agent = *BG_Class( species );
 	auto t = Util::make_unique<NavgenTask>();
 	t->species = species;
-	t->status = initStatus_;
-	if ( t->status.code != NavgenStatus::OK )
+	const NavgenConfig &config = configs_[species];
+	const int geometryIndex = ( config.excludeCaulk ? 1 : 0 )
+		| ( config.excludeSky ? 2 : 0 )
+		| ( config.generatePatchTris ? 4 : 0 );
+	auto &geometry = geometry_[geometryIndex];
+	if ( !geometry )
 	{
+		geometry = LoadGeometry( config );
+	}
+	if ( !geometry )
+	{
+		t->status = { NavgenStatus::PERMANENT_FAILURE, "No navigation geometry found" };
 		return t;
 	}
+	t->geometry = geometry.get();
 
-	const float *bmin = geo_.getMins();
-	const float *bmax = geo_.getMaxs();
+	const float *bmin = geometry->getMins();
+	const float *bmax = geometry->getMaxs();
+	float cellHeight = config.requestedCellHeight;
+	float mapHeight = rcAbs( bmax[1] ) + rcAbs( bmin[1] );
+	if ( mapHeight / cellHeight > RC_SPAN_MAX_HEIGHT )
+	{
+		cellHeight = mapHeight / RC_SPAN_MAX_HEIGHT;
+		LOG.Warn( "Increasing navmesh cell height for %s to %.2f to cover the map", agent.name, cellHeight );
+	}
+	if ( cellHeight > config.stepSize )
+	{
+		t->status = { NavgenStatus::PERMANENT_FAILURE, "Cell height can't be greater than the step size" };
+		return t;
+	}
+	t->status = {};
 	int gw = 0, gh = 0;
 
 	const classModelConfig_t* dimensions = BG_ClassModelConfig(species);
 	//radius of agent (BBox maxs[0] or BBox maxs[1])
 	float radius = dimensions->maxs[0];
 	//height of agent (BBox maxs[2] - BBox mins[2])
-	float height = ( config_.crouchSupport ? dimensions->crouchMaxs[2] : dimensions->maxs[2] ) - dimensions->mins[2];
+	float height = ( config.crouchSupport ? dimensions->crouchMaxs[2] : dimensions->maxs[2] ) - dimensions->mins[2];
 
-	const float cellSize = radius * config_.cellSizeFactor;
+	const float cellSize = radius * config.cellSizeFactor;
 
 	rcCalcGridSize( bmin, bmax, cellSize, &gw, &gh );
 
@@ -1046,19 +1075,19 @@ std::unique_ptr<NavgenTask> NavmeshGenerator::StartGeneration( class_t species )
 	t->tw = ( gw + ts - 1 ) / ts;
 	t->th = ( gh + ts - 1 ) / ts;
 
-	float climb = config_.stepSize;
-	if ( config_.autojumpSecurity > 0.f )
+	float climb = config.stepSize;
+	if ( config.autojumpSecurity > 0.f )
 	{
 		glm::vec3 mins, maxs;
 		BG_BoundingBox( species, &mins, &maxs, nullptr, nullptr, nullptr );
-		float safety = ( maxs.z - mins.z ) * config_.autojumpSecurity;
+		float safety = ( maxs.z - mins.z ) * config.autojumpSecurity;
 		//FIXME use g_gravity
 		float jump = Square( agent.jumpMagnitude ) / 1600; //( g_gravity.Get() * 2 );
 
 		climb = std::min( safety, climb + jump );
 
 		// keep the STEPSIZE as minimum, just in case
-		climb = std::max( config_.stepSize, climb );
+		climb = std::max( config.stepSize, climb );
 	}
 
 	// We are actually still running on the main thread, but put the message in there
@@ -1067,11 +1096,11 @@ std::unique_ptr<NavgenTask> NavmeshGenerator::StartGeneration( class_t species )
 	t->context.RunOnMainThread( [msg] { LOG.Verbose( msg ); } );
 
 	t->cfg.cs = cellSize;
-	t->cfg.ch = cellHeight_;
+	t->cfg.ch = cellHeight;
 	t->cfg.walkableSlopeAngle = RAD2DEG( acosf( MIN_WALK_NORMAL ) );
 	t->cfg.walkableHeight = ( int ) ceilf( height / t->cfg.ch );
 	t->cfg.walkableClimb = ( int ) floorf( climb / t->cfg.ch );
-	t->cfg.walkableRadius = ( int ) ceilf( radius * config_.walkableRadiusFactor / t->cfg.cs );
+	t->cfg.walkableRadius = ( int ) ceilf( radius * config.walkableRadiusFactor / t->cfg.cs );
 	t->cfg.maxEdgeLen = 0;
 	t->cfg.maxSimplificationError = 1.3f;
 	t->cfg.minRegionArea = rcSqr( 25 );
@@ -1089,11 +1118,11 @@ std::unique_ptr<NavgenTask> NavmeshGenerator::StartGeneration( class_t species )
 
 	rcVcopy( t->tcparams.orig, bmin );
 	t->tcparams.cs = cellSize;
-	t->tcparams.ch = cellHeight_;
+	t->tcparams.ch = cellHeight;
 	t->tcparams.width = ts;
 	t->tcparams.height = ts;
 	t->tcparams.walkableHeight = height;
-	t->tcparams.walkableRadius = radius * config_.walkableRadiusFactor;
+	t->tcparams.walkableRadius = radius * config.walkableRadiusFactor;
 	t->tcparams.walkableClimb = climb;
 	t->tcparams.maxSimplificationError = 1.3;
 	t->tcparams.maxTiles = t->tw * t->th * EXPECTED_LAYERS_PER_TILE;
@@ -1140,7 +1169,7 @@ bool NavmeshGenerator::Step( NavgenTask &t )
 	TileCacheData tiles[ MAX_LAYERS ]{};
 
 	int ntiles;
-	NavgenStatus status = rasterizeTileLayers(geo_, t.context, t.x, t.y, t.cfg, tiles, MAX_LAYERS, !!config_.filterGaps, &ntiles);
+	NavgenStatus status = rasterizeTileLayers(*t.geometry, t.context, t.x, t.y, t.cfg, tiles, MAX_LAYERS, !!configs_[t.species].filterGaps, &ntiles);
 	if ( status.code != NavgenStatus::OK )
 	{
 		t.status = status;
@@ -1171,25 +1200,10 @@ bool NavmeshGenerator::Step( NavgenTask &t )
 
 void NavmeshGenerator::LoadMap(Str::StringRef mapName)
 {
-	config_ = ReadNavgenConfig( mapName );
+	writtenMeshes_.reset();
+	configs_ = ReadNavgenConfigs( mapName );
 	mapName_ = mapName;
-	initStatus_ = {};
 	LoadBSP();
-	LoadGeometry();
-	if ( initStatus_.code != NavgenStatus::OK ) return;
-
-	cellHeight_ = config_.requestedCellHeight;
-	float height = rcAbs( geo_.getMaxs()[1] ) + rcAbs( geo_.getMins()[1] );
-	if ( height / cellHeight_ > RC_SPAN_MAX_HEIGHT )
-	{
-		LOG.Warn("Map geometry is too tall for specified cell height. Increasing cell height to compensate. This may cause a less accurate navmesh.");
-		cellHeight_ = height / RC_SPAN_MAX_HEIGHT;
-	}
-
-	if ( cellHeight_ > config_.stepSize )
-	{
-		initStatus_ = { NavgenStatus::PERMANENT_FAILURE, "Map is too tall to generate a navigation mesh, cell height can't be greater than the step size" };
-	}
 }
 
 void NavmeshGenerator::StartBackgroundThreads( int numBackgroundThreads )

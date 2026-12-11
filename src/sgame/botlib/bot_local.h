@@ -34,6 +34,8 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 #ifndef BOTLIB_LOCAL_H_
 #define BOTLIB_LOCAL_H_
 
+#include <memory>
+
 #include "engine/qcommon/q_shared.h"
 
 #include "DetourNavMeshBuilder.h"
@@ -172,11 +174,11 @@ struct NavconMeshProcess : public BasicMeshProcess
 
 struct NavData_t
 {
-	dtTileCache      *cache;
-	dtNavMesh        *mesh;
-	dtNavMeshQuery   *query;
-	NavconMeshProcess process;
-	class_t species;
+	dtTileCache      *cache = nullptr;
+	dtNavMesh        *mesh = nullptr;
+	dtNavMeshQuery   *query = nullptr;
+	std::unique_ptr<NavconMeshProcess> process;
+	class_t species = PCL_NONE;
 };
 
 struct Bot_t
@@ -228,6 +230,7 @@ extern NavData_t BotNavData[ MAX_NAV_DATA ];
 extern Bot_t agents[ MAX_CLIENTS ];
 
 void NavEditShutdown();
+bool BotRestoreNavObstacles( NavData_t &nav, int navIndex );
 void BotSaveOffMeshConnections( NavData_t *nav );
 
 void         BotCalcSteerDir( Bot_t *bot, rVec &dir );

@@ -6298,8 +6298,6 @@ static bool BotFillCmd( gentity_t *ent, const Cmd::Args& args )
 	return true;
 }
 
-// This command does NOT load the navmesh that it creates.
-// However the mesh will be used if you run /navgen before the first bot fill/add command.
 bool G_admin_navgen( gentity_t* ent )
 {
 	const Cmd::Args& args = trap_Args();
@@ -6329,7 +6327,7 @@ bool G_admin_navgen( gentity_t* ent )
 		}
 		else if ( Str::IsIEqual ( args.Argv( i ), "missing" ) )
 		{
-			NavgenConfig config = ReadNavgenConfig( mapName );
+			NavgenConfigs configs = ReadNavgenConfigs( mapName );
 			for (class_t species : RequiredNavmeshes( g_bot_navmeshReduceTypes.Get() ))
 			{
 				fileHandle_t f;
@@ -6341,7 +6339,7 @@ bool G_admin_navgen( gentity_t* ent )
 					continue;
 				}
 				NavMeshSetHeader header;
-				std::string error = GetNavmeshHeader( f, config, header, mapName );
+				std::string error = GetNavmeshHeader( f, configs[species], header, mapName );
 				if ( !error.empty() )
 				{
 					targets[ species ] = true;
@@ -6363,8 +6361,12 @@ bool G_admin_navgen( gentity_t* ent )
 		}
 	}
 
-	G_BlockingGenerateNavmesh( targets );
-	return true;
+	if ( targets.none() )
+		return true;
+
+	const auto written = G_BlockingGenerateNavmesh( targets );
+	const bool reloaded = G_BotReloadGeneratedNavmeshes( written );
+	return reloaded && written == targets;
 }
 
 bool G_admin_bot( gentity_t *ent )

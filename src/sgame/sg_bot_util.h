@@ -122,7 +122,7 @@ enum botMoveDir_t
 };
 
 // navmesh generation
-void G_BlockingGenerateNavmesh( std::bitset<PCL_NUM_CLASSES> classes );
+std::bitset<PCL_NUM_CLASSES> G_BlockingGenerateNavmesh( std::bitset<PCL_NUM_CLASSES> classes );
 
 // global navigation
 void         G_BotNavInit( int generateNeeded );

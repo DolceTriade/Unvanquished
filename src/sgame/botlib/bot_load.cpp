@@ -38,6 +38,8 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 
 #include "sgame/sg_local.h"
 #include "bot_local.h"
+#include "sgame/sg_bot_local.h"
+#include "sgame/lua/BotBehavior.h"
 
 #include <algorithm>
 
@@ -92,7 +94,7 @@ void BotSaveOffMeshConnections( NavData_t *nav )
 
 	Log::Debug("Saving format version %d navcon file %s", NAVCON_VERSION, filePath );
 
-	int conCount = nav->process.con.offMeshConCount;
+	int conCount = nav->process->con.offMeshConCount;
 	char *s = va( "%s %d\n", NAVCON_HEADER_PREFIX, NAVCON_VERSION );
 
 	trap_FS_Write( s, strlen( s ), f );
@@ -100,18 +102,18 @@ void BotSaveOffMeshConnections( NavData_t *nav )
 	for ( int n = 0; n < conCount; n++ )
 	{
 		s = va( "%.0f %.0f %.0f %.0f %.0f %.0f %.0f %d %d %d%s%s\n",
-			nav->process.con.verts[ ( 6 * n ) + 0 ],
-			nav->process.con.verts[ ( 6 * n ) + 1 ],
-			nav->process.con.verts[ ( 6 * n ) + 2 ],
-			nav->process.con.verts[ ( 6 * n ) + 3 ],
-			nav->process.con.verts[ ( 6 * n ) + 4 ],
-			nav->process.con.verts[ ( 6 * n ) + 5 ],
-			nav->process.con.rad[ n ],
-			nav->process.con.flags[ n ],
-			nav->process.con.areas[ n ],
-			nav->process.con.dirs[ n ],
-			nav->process.con.luaFunctions[ n ].empty() ? "" : " ",
-			nav->process.con.luaFunctions[ n ].c_str() );
+			nav->process->con.verts[ ( 6 * n ) + 0 ],
+			nav->process->con.verts[ ( 6 * n ) + 1 ],
+			nav->process->con.verts[ ( 6 * n ) + 2 ],
+			nav->process->con.verts[ ( 6 * n ) + 3 ],
+			nav->process->con.verts[ ( 6 * n ) + 4 ],
+			nav->process->con.verts[ ( 6 * n ) + 5 ],
+			nav->process->con.rad[ n ],
+			nav->process->con.flags[ n ],
+			nav->process->con.areas[ n ],
+			nav->process->con.dirs[ n ],
+			nav->process->con.luaFunctions[ n ].empty() ? "" : " ",
+			nav->process->con.luaFunctions[ n ].c_str() );
 
 		trap_FS_Write( s, strlen( s ), f );
 	}
@@ -312,7 +314,7 @@ static void BotLoadOffMeshConnections( const char *species, OffMeshConnections &
 // LOAD_FAILED (for cached failure or internal error), or LOADED
 static void WarnUnlinkedNavcons( const NavData_t &nav, const char *species )
 {
-	const auto &authored = nav.process.con;
+	const auto &authored = nav.process->con;
 	if ( !authored.offMeshConCount )
 	{
 		return;
@@ -393,7 +395,8 @@ static navMeshStatus_t BotLoadNavMesh( int f, const NavgenConfig &config, const 
 		return navMeshStatus_t::LOAD_FAILED;
 	}
 
-	BotLoadOffMeshConnections( species, nav.process.con );
+	nav.process = Util::make_unique<NavconMeshProcess>();
+	BotLoadOffMeshConnections( species, nav.process->con );
 
 	nav.mesh = dtAllocNavMesh();
 
@@ -409,8 +412,6 @@ static navMeshStatus_t BotLoadNavMesh( int f, const NavgenConfig &config, const 
 	if ( dtStatusFailed( status ) )
 	{
 		Log::Warn("Could not init navmesh" );
-		dtFreeNavMesh( nav.mesh );
-		nav.mesh = nullptr;
 		trap_FS_FCloseFile( f );
 		return internalErrorStatus;
 	}
@@ -420,21 +421,15 @@ static navMeshStatus_t BotLoadNavMesh( int f, const NavgenConfig &config, const 
 	if ( !nav.cache )
 	{
 		Log::Warn("Could not allocate tile cache" );
-		dtFreeNavMesh( nav.mesh );
-		nav.mesh = nullptr;
 		trap_FS_FCloseFile( f );
 		return internalErrorStatus;
 	}
 
-	status = nav.cache->init( &header.cacheParams, &alloc, &comp, &nav.process );
+	status = nav.cache->init( &header.cacheParams, &alloc, &comp, nav.process.get() );
 
 	if ( dtStatusFailed( status ) )
 	{
 		Log::Warn("Could not init tile cache" );
-		dtFreeNavMesh( nav.mesh );
-		dtFreeTileCache( nav.cache );
-		nav.mesh = nullptr;
-		nav.cache = nullptr;
 		trap_FS_FCloseFile( f );
 		return internalErrorStatus;
 	}
@@ -450,10 +445,6 @@ static navMeshStatus_t BotLoadNavMesh( int f, const NavgenConfig &config, const 
 		if ( !tileHeader.tileRef || !tileHeader.dataSize )
 		{
 			Log::Warn("Null Tile in navmesh" );
-			dtFreeNavMesh( nav.mesh );
-			dtFreeTileCache( nav.cache );
-			nav.cache = nullptr;
-			nav.mesh = nullptr;
 			trap_FS_FCloseFile( f );
 			return navMeshStatus_t::UNINITIALIZED;
 		}
@@ -463,10 +454,6 @@ static navMeshStatus_t BotLoadNavMesh( int f, const NavgenConfig &config, const 
 		if ( !data )
 		{
 			Log::Warn("Failed to allocate memory for tile data" );
-			dtFreeNavMesh( nav.mesh );
-			dtFreeTileCache( nav.cache );
-			nav.cache = nullptr;
-			nav.mesh = nullptr;
 			trap_FS_FCloseFile( f );
 			return internalErrorStatus;
 		}
@@ -487,23 +474,45 @@ static navMeshStatus_t BotLoadNavMesh( int f, const NavgenConfig &config, const 
 		{
 			Log::Warn("Failed to add tile to navmesh" );
 			dtFree( data );
-			dtFreeTileCache( nav.cache );
-			dtFreeNavMesh( nav.mesh );
-			nav.cache = nullptr;
-			nav.mesh = nullptr;
 			trap_FS_FCloseFile( f );
 			return internalErrorStatus;
 		}
 
 		if ( tile )
 		{
-			nav.cache->buildNavMeshTile( tile, nav.mesh );
+			status = nav.cache->buildNavMeshTile( tile, nav.mesh );
+			if ( dtStatusFailed( status ) )
+			{
+				Log::Warn( "Failed to build navmesh tile for %s", species );
+				trap_FS_FCloseFile( f );
+				return internalErrorStatus;
+			}
 		}
 	}
 
 	WarnUnlinkedNavcons( nav, species );
 	trap_FS_FCloseFile( f );
 	return navMeshStatus_t::LOADED;
+}
+
+static void FreeNavMesh( NavData_t &nav )
+{
+	if ( nav.query )
+	{
+		dtFreeNavMeshQuery( nav.query );
+	}
+	if ( nav.cache )
+	{
+		dtFreeTileCache( nav.cache );
+	}
+	if ( nav.mesh )
+	{
+		dtFreeNavMesh( nav.mesh );
+	}
+	nav.query = nullptr;
+	nav.cache = nullptr;
+	nav.mesh = nullptr;
+	nav.process.reset();
 }
 
 void G_BotShutdownNav()
@@ -513,25 +522,7 @@ void G_BotShutdownNav()
 	{
 		NavData_t *nav = &BotNavData[ i ];
 
-		if ( nav->cache )
-		{
-			dtFreeTileCache( nav->cache );
-			nav->cache = nullptr;
-		}
-
-		if ( nav->mesh )
-		{
-			dtFreeNavMesh( nav->mesh );
-			nav->mesh = nullptr;
-		}
-
-		if ( nav->query )
-		{
-			dtFreeNavMeshQuery( nav->query );
-			nav->query = nullptr;
-		}
-
-		nav->process.con.reset();
+		FreeNavMesh( *nav );
 		nav->species = PCL_NONE;
 	}
 
@@ -539,16 +530,8 @@ void G_BotShutdownNav()
 	numNavData = 0;
 }
 
-navMeshStatus_t G_BotSetupNav( const NavgenConfig &config, class_t species )
+static navMeshStatus_t LoadNavData( const NavgenConfig &config, class_t species, NavData_t &nav )
 {
-	if ( numNavData == MAX_NAV_DATA )
-	{
-		Log::Warn( "maximum number of navigation meshes exceeded" );
-		return navMeshStatus_t::LOAD_FAILED;
-	}
-
-	NavData_t *nav = &BotNavData[ numNavData ];
-
 	int f;
 	std::string mapname = Cvar::GetValue( "mapname" );
 	std::string filePath = NavmeshFilename( mapname, species );
@@ -562,28 +545,102 @@ navMeshStatus_t G_BotSetupNav( const NavgenConfig &config, class_t species )
 	Log::Notice( " loading navigation mesh file '%s'...", filePath );
 
 	const char *speciesName = BG_Class( species )->name;
-	navMeshStatus_t loadStatus = BotLoadNavMesh( f, config, speciesName, *nav );
+	navMeshStatus_t loadStatus = BotLoadNavMesh( f, config, speciesName, nav );
 	if ( loadStatus != navMeshStatus_t::LOADED )
 	{
+		FreeNavMesh( nav );
 		return loadStatus;
 	}
 
-	nav->species = species;
-	nav->query = dtAllocNavMeshQuery();
+	nav.species = species;
+	nav.query = dtAllocNavMeshQuery();
 
-	if ( !nav->query )
+	if ( !nav.query )
 	{
+		FreeNavMesh( nav );
 		Log::Notice(
 			"Could not allocate Detour Navigation Mesh Query for navmesh %s", speciesName );
 		return navMeshStatus_t::LOAD_FAILED;
 	}
 
-	if ( dtStatusFailed( nav->query->init( nav->mesh, g_bot_maxNavNodes.Get() ) ) )
+	if ( dtStatusFailed( nav.query->init( nav.mesh, g_bot_maxNavNodes.Get() ) ) )
 	{
+		FreeNavMesh( nav );
 		Log::Notice( "Could not init Detour Navigation Mesh Query for navmesh %s", speciesName );
 		return navMeshStatus_t::LOAD_FAILED;
 	}
 
-	numNavData++;
 	return navMeshStatus_t::LOADED;
+}
+
+navMeshStatus_t G_BotSetupNav( const NavgenConfig &config, class_t species )
+{
+	if ( numNavData == MAX_NAV_DATA )
+	{
+		Log::Warn( "maximum number of navigation meshes exceeded" );
+		return navMeshStatus_t::LOAD_FAILED;
+	}
+
+	NavData_t &nav = BotNavData[numNavData];
+	auto status = LoadNavData( config, species, nav );
+	if ( status == navMeshStatus_t::LOADED )
+	{
+		++numNavData;
+	}
+	return status;
+}
+
+bool G_BotReloadGeneratedNavmeshes( const std::bitset<PCL_NUM_CLASSES> &classes )
+{
+	if ( navMeshLoaded != navMeshStatus_t::LOADED || classes.none() )
+	{
+		return true;
+	}
+
+	const NavgenConfigs configs = ReadNavgenConfigs( Cvar::GetValue( "mapname" ) );
+	bool success = true;
+	bool changed = false;
+	for ( int i = 0; i < numNavData; ++i )
+	{
+		NavData_t &nav = BotNavData[i];
+		if ( !classes.test( nav.species ) )
+		{
+			continue;
+		}
+
+		NavData_t replacement{};
+		if ( LoadNavData( configs[nav.species], nav.species, replacement )
+		        != navMeshStatus_t::LOADED || !BotRestoreNavObstacles( replacement, i ) )
+		{
+			FreeNavMesh( replacement );
+			Log::Warn( "Could not reload navmesh for %s; keeping the live mesh", BG_Class( nav.species )->name );
+			success = false;
+			continue;
+		}
+
+		// The cache retains its processor pointer when ownership moves.
+		std::swap( nav, replacement );
+		FreeNavMesh( replacement );
+		changed = true;
+
+		for ( int client = 0; client < level.maxclients; ++client )
+		{
+			gentity_t &ent = g_entities[client];
+			if ( agents[client].nav != &nav || !ent.inuse || !ent.botMind || !ent.client
+			  || !ent.client->pers.isBot || ent.client->ps.stats[STAT_CLASS] == PCL_NONE )
+			{
+				continue;
+			}
+
+			G_BotSetNavMesh( &ent );
+			ent.botMind->clearNav();
+			Lua::ResetNavconHandler( client );
+		}
+		Log::Notice( "Reloaded live navmesh for %s", BG_Class( nav.species )->name );
+	}
+	if ( changed )
+	{
+		BotResetTrafficSnapshots();
+	}
+	return success;
 }

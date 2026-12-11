@@ -337,6 +337,7 @@ void G_Bot_ResetBehaviorState( botMemory_t &memory );
 struct NavgenConfig;
 navMeshStatus_t G_BotSetupNav( const NavgenConfig &config, class_t species );
 void G_BotShutdownNav();
+bool G_BotReloadGeneratedNavmeshes( const std::bitset<PCL_NUM_CLASSES> &classes );
 bool G_BotFindRoute( int botClientNum, const botRouteTarget_t *target, bool allowPartial );
 bool G_BotProjectPoint( int botClientNum, const glm::vec3 &position,
                        const glm::vec3 &extents, botNavPoint_t &point );
