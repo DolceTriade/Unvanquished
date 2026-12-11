@@ -829,7 +829,7 @@ bool G_admin_permission( gentity_t *ent, const char *flag )
 		return flag[ 0 ] != '.'; // negative flags must not apply to the console
 	}
 
-	if ( ent->client->pers.admin && ent->client->pers.pubkey_authenticated != 1 )
+	if ( ent->client->pers.admin && !ent->client->pers.pubkey_authenticated )
 	{
 		CP( "cp_tr " QQ(N_("^1You are not pubkey authenticated")) "" );
 		return false;
@@ -2622,7 +2622,8 @@ bool G_admin_setlevel( gentity_t *ent )
 			trap_GetPlayerPubkey( vic->num(), a->pubkey, sizeof( a->pubkey ) );
 		}
 
-		vic->client->pers.pubkey_authenticated = 1;
+		// FIXME: not true, could be using a pubkey he doesn't know the private key for...
+		vic->client->pers.pubkey_authenticated = true;
 	}
 
 	admin_log( va( "%d (%s) \"%s^*\"", a->level, a->guid,
@@ -6655,7 +6656,7 @@ void Cmd_Pubkey_Identify_f( gentity_t *ent )
 		return;
 	}
 
-	if ( ent->client->pers.pubkey_authenticated != 0 || !admin->pubkey[ 0 ] || admin->counter == -1 )
+	if ( ent->client->pers.pubkey_authenticated || !admin->pubkey[ 0 ] || admin->counter == -1 )
 	{
 		return;
 	}
@@ -6666,7 +6667,7 @@ void Cmd_Pubkey_Identify_f( gentity_t *ent )
 		return;
 	}
 
-	ent->client->pers.pubkey_authenticated = 1;
+	ent->client->pers.pubkey_authenticated = true;
 	G_admin_authlog( ent );
 	G_admin_cmdlist( ent );
 	CP( "cp_tr " QQ(N_("^2Pubkey authenticated")) "" );
