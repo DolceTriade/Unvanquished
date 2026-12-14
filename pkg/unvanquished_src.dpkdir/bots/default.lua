@@ -636,7 +636,15 @@ local function maybe_builder_behavior(team, number, client, builder, wants_build
     end
 
     if builder then
-        return maybe_build(builder, team, ctx)
+        status = maybe_build(builder, team, ctx)
+        if status ~= STATUS_FAILURE then
+            return status
+        end
+
+        if anchor and not restoring_main then
+            return ctx:roamInRadius(anchor, BUILDER_ANCHOR_RADIUS)
+        end
+        return ctx:roam()
     end
 
     if anchor and not restoring_main then
