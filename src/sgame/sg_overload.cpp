@@ -1747,7 +1747,7 @@ static void BuildOverloadCatalog()
 	            { GameplayEffect( "LEVELFLY_BLIGHT_DURATION", 500.0 ),
               AttributeEffect( BG_ATTR_MISSILE, "blight", "damage", 2.0, 1.0 ) } );
 	AddUpgrade( TEAM_ALIENS, DefaultUpgradeBaseCost( OVERLOAD_STAGE2_COUNT ), DefaultUpgradeStepCost( OVERLOAD_STAGE2_COUNT ), OVERLOAD_UNCAPPED_RANKS, "levelfly", "Shrike", "claw_damage", "claw damage", "Shrike Claw Damage", "Increase Shrike claw damage.",
-	            { GameplayEffect( "LEVELFLY_CLAW_DMG", 4.0 ) } );
+	            { GameplayEffect( "LEVELFLY_CLAW_DMG", 1.0 ) } );
 	AddUpgrade( TEAM_ALIENS, DefaultUpgradeBaseCost( OVERLOAD_STAGE3_COUNT ), DefaultUpgradeStepCost( OVERLOAD_STAGE3_COUNT ), OVERLOAD_UNCAPPED_RANKS, "levelfly", "Shrike", "blight_regen", "blight replenishment", "Shrike Blight Replenishment", "Reduce the time needed to replenish Shrike Blight charges.",
 	            { GameplayEffect( "LEVELFLY_BLIGHT_REGEN", -5000.0, 1000.0 ),
 	              GameplayEffect( "LEVELFLY_BLIGHT_REGEN_CREEP", -3500.0, 1000.0 ),
