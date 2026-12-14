@@ -402,6 +402,7 @@ void G_BotUpdatePath( int botClientNum, const botRouteTarget_t *target, botNavCm
 	{
 		return;
 	}
+	cmd->routeFailed = false;
 	if ( bot->failedNavconUntil && level.time >= bot->failedNavconUntil
 	  && ( !bot->offMesh || bot->offMeshPoly != bot->failedNavconPoly ) )
 	{
@@ -410,6 +411,7 @@ void G_BotUpdatePath( int botClientNum, const botRouteTarget_t *target, botNavCm
 	}
 
 	GetEntPosition( botClientNum, spos );
+	const bool grounded = g_entities[ botClientNum ].client->ps.groundEntityNum != ENTITYNUM_NONE;
 
 	rtarget = *target;
 	epos = rtarget.pos;
@@ -418,11 +420,20 @@ void G_BotUpdatePath( int botClientNum, const botRouteTarget_t *target, botNavCm
 
 	if ( !bot->offMesh )
 	{
-		if ( bot->needReplan && FindRoute( bot, spos, rtarget, false ) )
+		// A ground navmesh cannot provide a complete route from a bot in mid-air.
+		// Keep the current corridor for steering and retry replanning after landing.
+		if ( grounded && bot->needReplan )
 		{
-			bot->needReplan = false;
+			if ( FindRoute( bot, spos, rtarget, false ) )
+			{
+				bot->needReplan = false;
+			}
+			else
+			{
+				cmd->routeFailed = true;
+			}
 		}
-		else if ( !bot->needReplan
+		else if ( grounded && !bot->needReplan
 		          && BotShouldReplanForTraffic( bot )
 		          && FindRoute( bot, spos, rtarget, false ) )
 		{

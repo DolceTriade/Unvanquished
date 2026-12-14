@@ -895,15 +895,9 @@ static obstacle_t BotDetectObstacle( gentity_t *self, const gentity_t *blocker,
 			&& blocker->s.modelindex == BA_A_BARRICADE
 			&& G_OnSameTeam( self, blocker ) )
 	{
-		glm::vec3 mins, maxs;
-		BG_BoundingBox( static_cast<buildable_t>( blocker->s.modelindex ), &mins, &maxs );
-		maxs.z *= BARRICADE_SHRINKPROP;
-		glm::vec3 pos = VEC2GLM( blocker->s.origin );
-		BG_BoundingBox( pClass, &playerMins, &playerMaxs, nullptr, nullptr, nullptr );
-		if ( origin.z + playerMins.z >= pos.z + maxs.z )
-		{
-			return OBSTACLE_JUMPABLE;
-		}
+		// Jump over friendly barricades on approach. Passing over the barricade
+		// will shrink it, so don't gate this on its current height or state.
+		return OBSTACLE_JUMPABLE;
 	}
 
 	//if we can jump over it, then jump

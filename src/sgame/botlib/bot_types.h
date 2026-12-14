@@ -60,6 +60,7 @@ struct botNavCmd_t
 	glm::vec3 dir; // normalized direction of the target
 	int      directPathToGoal;
 	int      havePath;
+	bool     routeFailed; // a required route rebuild failed this update
 };
 
 enum class botRouteTargetType_t

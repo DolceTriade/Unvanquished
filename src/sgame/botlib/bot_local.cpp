@@ -41,6 +41,9 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 static Cvar::Cvar<float> g_bot_trafficCost(
 	"g_bot_trafficCost", "Same-team traffic avoidance cost for bot route searches (positive values; 0 disables)",
 	Cvar::NONE, 25.0f );
+static Cvar::Cvar<int> g_bot_trafficRefreshInterval(
+	"g_bot_trafficRefreshInterval", "Minimum milliseconds between bot traffic snapshot rebuilds (0 for every server frame)",
+	Cvar::NONE, 100 );
 
 namespace
 {
@@ -56,6 +59,7 @@ struct TrafficSnapshot
 };
 
 TrafficSnapshot trafficSnapshots[MAX_NAV_DATA][NUM_TEAMS];
+Util::optional<int> lastTrafficRefreshTime;
 
 float TeammateTraffic( const TrafficSnapshot &snapshot, int clientNum, dtPolyRef ref )
 {
@@ -187,8 +191,16 @@ void G_BotBuildTrafficSnapshots()
 {
 	if ( g_bot_trafficCost.Get() <= 0.0f )
 	{
+		lastTrafficRefreshTime = Util::nullopt;
 		return;
 	}
+
+	if ( lastTrafficRefreshTime && level.time >= *lastTrafficRefreshTime
+	  && level.time - *lastTrafficRefreshTime < g_bot_trafficRefreshInterval.Get() )
+	{
+		return;
+	}
+	lastTrafficRefreshTime = level.time;
 
 	for ( int navIndex = 0; navIndex < numNavData; ++navIndex )
 	{
@@ -198,6 +210,7 @@ void G_BotBuildTrafficSnapshots()
 
 void BotResetTrafficSnapshots()
 {
+	lastTrafficRefreshTime = Util::nullopt;
 	for ( auto &meshSnapshots : trafficSnapshots )
 	{
 		for ( auto &snapshot : meshSnapshots )
@@ -435,7 +448,7 @@ static void InvalidateRouteResults( Bot_t *bot )
 	}
 }
 
-static dtRouteResult *FindRouteResult( Bot_t *bot, dtPolyRef start )
+static dtRouteResult *FindRouteResult( Bot_t *bot, dtPolyRef start, dtPolyRef end )
 {
 	if ( bot->needReplan )
 	{
@@ -456,7 +469,7 @@ static dtRouteResult *FindRouteResult( Bot_t *bot, dtPolyRef start )
 			continue;
 		}
 
-		if ( res.endRef != start )
+		if ( res.endRef != end )
 		{
 			continue;
 		}
@@ -535,7 +548,7 @@ bool FindRoute( Bot_t *bot, rVec s, botRouteTargetInternal rtarget, bool allowPa
 	}
 
 	// cache failed results
-	dtRouteResult *res = FindRouteResult( bot, startRef );
+	dtRouteResult *res = FindRouteResult( bot, startRef, endRef );
 
 	if ( res )
 	{
