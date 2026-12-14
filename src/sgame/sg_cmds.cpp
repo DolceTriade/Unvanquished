@@ -41,6 +41,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "sgame/lua/Hooks.h"
 #include "sgame/lua/Command.h"
 #include "sgame/lua/DataRequest.h"
+#include <cmath>
 
 #define CMD_CHEAT        0x0001
 #define CMD_CHEAT_TEAM   0x0002 // is a cheat when used on a team
@@ -3327,6 +3328,17 @@ void Cmd_TeamStatus_f( gentity_t * ent )
 	}
 
 	level.team[ G_Team( ent ) ].lastTeamStatus = level.time;
+	float minerEfficiency = 0.0f;
+	ForEntities<MiningComponent>( [&]( Entity& entity, MiningComponent& miningComponent ) {
+		if ( MINER_INTERVAL > 0 && G_Team( entity.oldEnt ) == G_Team( ent ) && Entities::IsAlive( entity )
+			&& miningComponent.Active() && level.matchTime - miningComponent.TimeBuilt() >= MINER_INTERVAL )
+		{
+			minerEfficiency += miningComponent.Efficiency();
+		}
+	} );
+	int minerPayout = minerEfficiency > 0.0f
+		? static_cast<int>( std::lround( MINER_CREDITS_PER_INTERVAL * std::pow( minerEfficiency, MINER_MULTIPLIER ) ) )
+		: 0;
 
 	tmp = &g_entities[ 0 ];
 	for ( int i = 0; i < level.num_entities; i++, tmp++ )
@@ -3376,20 +3388,20 @@ void Cmd_TeamStatus_f( gentity_t * ent )
 	if ( G_Team( ent ) == TEAM_ALIENS )
 	{
 		G_Say( ent, SAY_TEAM,
-		      va( "^3[overmind]: %s(%d) ^3Spawns: ^5%d ^3Builders: ^5%d ^3Boosters: ^5%d ^3Leeches: ^5%d%s",
+		      va( "^3[overmind]: %s(%d) ^3Spawns: ^5%d ^3Builders: ^5%d ^3Boosters: ^5%d ^3Leeches: ^5%d%s ^3Miner efficiency: ^5%.2f ^3Payout/interval: ^5%d",
 		    	(! structures[ BA_A_OVERMIND ].count ) ? "^1Down" : ( structures[ BA_A_OVERMIND ].spawned ) ? "^2Up" : // OM health logic
 		    	"^5Building", structures[ BA_A_OVERMIND ].health * 100 / BG_Buildable( BA_A_OVERMIND )->health, // OM health logic part 2
 				level.team[ TEAM_ALIENS ].numSpawns, builders, // spawns, builders
-				structures[ BA_A_BOOSTER ].count, structures[ BA_A_LEECH ].count, maxMinersStr ) ); // booster, leech
+				structures[ BA_A_BOOSTER ].count, structures[ BA_A_LEECH ].count, maxMinersStr, minerEfficiency, minerPayout ) ); // booster, leech
 	}
 	else
 	{
 		G_Say( ent, SAY_TEAM,
-		      va( "^3[reactor]: %s(%d) ^3Spawns: ^5%d ^3Builders: ^5%d ^3Armouries: ^5%d ^3Medistations: ^5%d ^3Drills: ^5%d%s",
+		      va( "^3[reactor]: %s(%d) ^3Spawns: ^5%d ^3Builders: ^5%d ^3Armouries: ^5%d ^3Medistations: ^5%d ^3Drills: ^5%d%s ^3Miner efficiency: ^5%.2f ^3Payout/interval: ^5%d",
 		    	(! structures[ BA_H_REACTOR ].count ) ? "^1Down" : ( structures[ BA_H_REACTOR ].spawned ) ? "^2Up" : // RC health logic
 		    	"^5Building", structures[ BA_H_REACTOR ].health * 100 / BG_Buildable( BA_H_REACTOR )->health, // RC health logic part 2
 				level.team[ TEAM_HUMANS ].numSpawns, builders, // spawns, builders
-				structures[ BA_H_ARMOURY ].count, structures[ BA_H_MEDISTAT ].count, structures[ BA_H_DRILL ].count, maxMinersStr ) ); // arm, medi, drill
+				structures[ BA_H_ARMOURY ].count, structures[ BA_H_MEDISTAT ].count, structures[ BA_H_DRILL ].count, maxMinersStr, minerEfficiency, minerPayout ) ); // arm, medi, drill
 	}
 }
 
