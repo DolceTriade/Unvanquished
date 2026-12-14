@@ -1494,6 +1494,18 @@ AINodeStatus_t BotActionRoamInRadius( gentity_t *self, AIGenericNode_t *node )
 
 AINodeStatus_t BotActionRoam( gentity_t *self, AIGenericNode_t *node )
 {
+	// A route can fail during the per-frame path update after this roam action
+	// has already accepted its goal. Drop that goal so the next roam entry
+	// samples a replacement instead of keeping the failed destination active.
+	if ( node == self->botMind->currentNode && self->botMind->nav().routeFailed )
+	{
+		self->botMind->goal.clear();
+		self->botMind->clearNavGoal();
+		self->botMind->clearNav();
+		self->botMind->currentNode = nullptr;
+		return STATUS_FAILURE;
+	}
+
 	// we are just starting to roam, get a target location
 	if ( node != self->botMind->currentNode )
 	{
