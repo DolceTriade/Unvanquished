@@ -28,7 +28,7 @@
       .navcons .actions button, .navcons .class-actions button { margin: 0.1em 0.2em 0.1em 0; }
     </style>
     <script>
-      local classes = { "builder", "builderupg", "level0", "level1", "level2", "level2upg", "levelfly", "level3", "level3upg", "level4", "human_naked", "human_light", "human_medium", "human_bsuit" }
+      local classes = { "builder", "builderupg", "level0", "level1", "level2", "level2upg", "levelfly", "level3", "level3upg", "level4", "human_naked", "human_bsuit" }
       function SelectedClasses(document)
         local selected = ""
         local count = 0
@@ -98,8 +98,6 @@
       <label class="class-option"><input class="checkbox" type="checkbox" checked="checked" id="level4" /> Level 4</label>
       <label class="class-option"><input class="checkbox" type="checkbox" checked="checked" id="levelfly" /> Level flyer</label>
       <label class="class-option"><input class="checkbox" type="checkbox" checked="checked" id="human_naked" /> Human naked</label>
-      <label class="class-option"><input class="checkbox" type="checkbox" checked="checked" id="human_light" /> Human light</label>
-      <label class="class-option"><input class="checkbox" type="checkbox" checked="checked" id="human_medium" /> Human medium</label>
       <label class="class-option"><input class="checkbox" type="checkbox" checked="checked" id="human_bsuit" /> Human battlesuit</label>
     </div>
       <div class="settings">
@@ -121,8 +119,6 @@
         <button onclick='EnableNavmeshView("level4")'>Level 4</button>
         <button onclick='EnableNavmeshView("levelfly")'>Level flyer</button>
         <button onclick='EnableNavmeshView("human_naked")'>Human naked</button>
-        <button onclick='EnableNavmeshView("human_light")'>Human light</button>
-        <button onclick='EnableNavmeshView("human_medium")'>Human medium</button>
         <button onclick='EnableNavmeshView("human_bsuit")'>Human battlesuit</button>
         <button onclick='Cmd.exec("navedit disable")'>Disable view</button>
       </div>
