@@ -1626,6 +1626,7 @@ static void CG_BuildableStatusDisplay( centity_t *cent )
 	vec3_t        origin;
 	float         healthFrac, mineEfficiencyFrac = 0.0f;
 	int           health = CG_Health(*es);
+	int           minerPayoutSeconds = 0;
 	float         x, y;
 	bool          powered, marked, showMineEfficiency;
 	trace_t       tr;
@@ -1790,6 +1791,13 @@ static void CG_BuildableStatusDisplay( centity_t *cent )
 		mineEfficiencyFrac = static_cast<float>(es->weaponAnim) / 255.0f;
 
 		mineEfficiencyFrac = Math::Clamp( mineEfficiencyFrac, 0.0f, 1.0f );
+
+		if ( health > 0 && MINER_INTERVAL > 0 )
+		{
+			int elapsed = std::max( 0, cg.time - es->time );
+			int elapsedInInterval = elapsed % MINER_INTERVAL;
+			minerPayoutSeconds = ( MINER_INTERVAL - elapsedInInterval + 999 ) / 1000;
+		}
 	}
 
 	// calculate health bar size
@@ -1970,6 +1978,18 @@ static void CG_BuildableStatusDisplay( centity_t *cent )
 			}
 
 			CG_DrawField( nX, subY, 4, subH, subH, healthPoints );
+		}
+
+		// Show the next miner payout countdown in the efficiency bar. The
+		// buildable spawn timestamp is already sent in es->time, so this needs
+		// no additional netcode field or per-frame server updates.
+		if ( showMineEfficiency && minerPayoutSeconds > 0 )
+		{
+			float numberH = subH * 0.45f;
+			float numberW = numberH * 3.0f;
+			float numberX = picX + ( picW - numberW ) * 0.5f;
+			float numberY = picY - ( 0.5f * picH ) + pad;
+			CG_DrawField( numberX, numberY, 3, numberH, numberH, minerPayoutSeconds );
 		}
 
 		trap_R_ClearColor();

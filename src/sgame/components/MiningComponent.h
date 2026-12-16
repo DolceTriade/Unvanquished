@@ -41,10 +41,9 @@ class MiningComponent: public MiningComponentBase {
 		// ///////////////////// //
 
 		/**
-		 * @brief Calculates modifier for the efficiency of one miner when another one interferes at
-		 *        given distance.
+		 * @brief Calculates how strongly a miner interferes at a given distance.
 		 */
-		static float InterferenceMod(float distance);
+		static float InterferenceWeight(float distance);
 
 		struct Efficiencies {
 			float actual;
@@ -72,6 +71,9 @@ class MiningComponent: public MiningComponentBase {
 		 * @return The the level time at which this buildable was built.
 		 */
 		int TimeBuilt() const;
+	bool PayoutDue() const;
+	bool HasPaidOut() const;
+	void MarkPayout();
 
 	private:
 		/**
@@ -83,6 +85,8 @@ class MiningComponent: public MiningComponentBase {
 		 * @brief The the level time at which this buildable was built.
 		 */
 		int timeBuilt;
+	int lastPayoutTime;
+	bool hasPaidOut;
 
 
 		/**

@@ -5,7 +5,9 @@
 MiningComponent::MiningComponent(Entity& entity, ThinkingComponent& r_ThinkingComponent)
 	: MiningComponentBase(entity, r_ThinkingComponent)
 	, active(false)
-	, timeBuilt(level.matchTime) {
+	, timeBuilt(level.matchTime)
+	, lastPayoutTime(level.matchTime)
+	, hasPaidOut(false) {
 
 	// Already calculate the predicted efficiency.
 	CalculateEfficiency();
@@ -23,7 +25,6 @@ void MiningComponent::HandlePrepareNetCode() {
 
 void MiningComponent::HandleFinishConstruction() {
 	active = true;
-	timeBuilt = level.matchTime;
 
 	// Now that we are active, calculate the current efficiency.
 	CalculateEfficiency();
@@ -43,17 +44,17 @@ void MiningComponent::HandleDie(gentity_t* /*killer*/, meansOfDeath_t /*meansOfD
 	InformNeighbors();
 }
 
-float MiningComponent::InterferenceMod(float distance) {
-	if (RGS_RANGE <= 0.0f) return 1.0f;
+float MiningComponent::InterferenceWeight(float distance) {
+	if (RGS_RANGE <= 0.0f) return 0.0f;
 
-	float t = Math::Clamp(distance / (2.0f * RGS_RANGE), 0.0f, 1.0f);
-	return 0.1f + 0.9f * t * t;
+	return 1.0f - Math::Clamp(distance / RGS_RANGE, 0.0f, 1.0f);
 }
 
 MiningComponent::Efficiencies MiningComponent::FindEfficiencies(
 	team_t team, const glm::vec3& location, MiningComponent* skip)
 {
-	MiningComponent::Efficiencies efficiencies{ 1.0f, 1.0f };
+	float actualInterference = 0.0f;
+	float predictedInterference = 0.0f;
 
 	ForEntities<MiningComponent>([&](Entity& other, MiningComponent& miningComponent) {
 		if (&miningComponent == skip) return;
@@ -61,18 +62,20 @@ MiningComponent::Efficiencies MiningComponent::FindEfficiencies(
 		// Do not consider dead neighbours, even when predicting, as they can never become active.
 		if (!Entities::IsAlive(other)) return;
 
-		float interferenceMod = InterferenceMod(glm::distance(location, VEC2GLM(other.oldEnt->s.origin)));
+		float interferenceWeight = InterferenceWeight(
+			glm::distance(location, VEC2GLM(other.oldEnt->s.origin)));
 
 		// Enemy miners under construction are a secret
 		if (!(G_Team(other.oldEnt) != team && !miningComponent.active)) {
-			efficiencies.predicted *= interferenceMod;
+			predictedInterference += interferenceWeight;
 		}
 
 		if (miningComponent.active) {
-			efficiencies.actual *= interferenceMod;
+			actualInterference += interferenceWeight;
 		}
 	});
-	return efficiencies;
+	return { 1.0f / ( 1.0f + actualInterference ),
+	         1.0f / ( 1.0f + predictedInterference ) };
 }
 
 void MiningComponent::CalculateEfficiency() {
@@ -85,7 +88,7 @@ void MiningComponent::CalculateEfficiency() {
 void MiningComponent::InformNeighbors() {
 	ForEntities<MiningComponent>([&] (Entity& other, MiningComponent& miningComponent) {
 		if (&other == &entity) return;
-		if (G_Distance(entity.oldEnt, other.oldEnt) > RGS_RANGE * 2.0f) return;
+		if (G_Distance(entity.oldEnt, other.oldEnt) > RGS_RANGE) return;
 
 		miningComponent.CalculateEfficiency();
 	});
@@ -101,4 +104,17 @@ bool MiningComponent::Active() const {
 
 int MiningComponent::TimeBuilt() const {
 	return timeBuilt;
+}
+
+bool MiningComponent::PayoutDue() const {
+	return MINER_INTERVAL > 0 && level.matchTime - lastPayoutTime >= MINER_INTERVAL;
+}
+
+bool MiningComponent::HasPaidOut() const {
+	return hasPaidOut;
+}
+
+void MiningComponent::MarkPayout() {
+	lastPayoutTime += MINER_INTERVAL;
+	hasPaidOut = true;
 }

@@ -2336,8 +2336,7 @@ public:
 			HudElement( tag, ELEMENT_BOTH, false ),
 			shouldBeVisible_( false ),
 			lastDeltaEfficiencyPct_( -999 ),
-			lastDeltaBudget_( -999 ),
-			pluralSuffix_{ { BA_A_LEECH, "es" }, { BA_H_DRILL, "s" } }
+			lastDeltaBudget_( -999 )
 	{
 
 	}
@@ -2379,69 +2378,45 @@ public:
 		if ( shouldBeVisible_ )
 		{
 			playerState_t *ps = &cg.snap->ps;
-			buildable_t buildable =
-				(buildable_t)( ps->stats[ STAT_BUILDABLE ] & SB_BUILDABLE_MASK );
 			const char *msg = nullptr;
 			Color::Color color;
 
-			// Miner prediction uses a linear signed byte for efficiency and a sqrt-compressed
-			// signed byte for income delta. Income is approximate and shown with a leading '~'.
-			float deltaEfficiency =
-				(float)(signed char)( ps->stats[ STAT_PREDICTION ] & 0xff ) / (float)0x7f;
-			int compressedIncome = (int)(signed char)( ps->stats[ STAT_PREDICTION ] >> 8 );
-			int uncompressed = compressedIncome < 0 ? -( compressedIncome * compressedIncome )
-			                                       : ( compressedIncome * compressedIncome );
-			float deltaBudget = ps->persistant[ PERS_TEAM ] == TEAM_ALIENS ? static_cast<float>( uncompressed ) / CREDITS_PER_EVO : uncompressed;
-			int deltaEfficiencyPct = (int)( deltaEfficiency * 100.0f );
+			// The candidate's marginal team payout is sent directly as a signed
+			// short. Derive its efficiency equivalent from the full payout.
+			int payoutContribution = static_cast<short>( ps->stats[ STAT_PREDICTION ] );
+			int maxPayout = MINER_CREDITS_PER_INTERVAL;
+			int efficiencyPct = maxPayout > 0 ? static_cast<int>( std::lround( payoutContribution * 100.0f / maxPayout ) ) : 0;
 
-			if ( deltaEfficiencyPct != lastDeltaEfficiencyPct_ || uncompressed != lastDeltaBudget_ )
+			if ( efficiencyPct != lastDeltaEfficiencyPct_ || payoutContribution != lastDeltaBudget_ )
 			{
-				if ( uncompressed < 0 )
-				{
-					color = Color::Red;
-					// Icon U+E000
-					msg = va(
-						"<span class='material-icon error'>\xee\x80\x80</span> You are collapsing "
-					    "team income!"
-						" Build the %s%s further apart for greater efficiency.",
-						BG_Buildable( buildable )->humanName, pluralSuffix_[ buildable ].c_str() );
-				}
-				else if ( uncompressed < MINER_CREDITS_PER_INTERVAL / 10 )
+				if ( payoutContribution < MINER_CREDITS_PER_INTERVAL / 10 )
 				{
 					color = Color::Orange;
 					// Icon U+E002
-					msg = va(
-						"<span class='material-icon warning'>\xee\x80\x82</span> Minimal team "
-					    "income."
-						" Build the %s%s further apart for greater efficiency.",
-						BG_Buildable( buildable )->humanName, pluralSuffix_[ buildable ].c_str() );
+					msg = "<span class='material-icon warning'>\xee\x80\x82</span> Minimal miner payout.";
 				}
-				else if ( uncompressed < MINER_CREDITS_PER_INTERVAL / 2 )
+				else if ( payoutContribution < MINER_CREDITS_PER_INTERVAL / 2 )
 				{
 					color = Color::Yellow;
 					// Icon U+E002
-					msg = va(
-						"<span class='material-icon warning'>\xee\x80\x82</span> Subpar team "
-					    "income."
-						" Build the %s%s further apart for greater efficiency.",
-						BG_Buildable( buildable )->humanName, pluralSuffix_[ buildable ].c_str() );
+					msg = "<span class='material-icon warning'>\xee\x80\x82</span> Reduced miner payout.";
 				}
 				else
 				{
 					color = Color::Green;
 				}
 
-				std::string deltaEfficiencyPctStr = Rocket_QuakeToRML(
-					va( "%s%+d%%", Color::ToString( color ).c_str(), deltaEfficiencyPct ) );
-				std::string deltaBudgetStr = Rocket_QuakeToRML(
-					va( "%s~%+.1f", Color::ToString( color ).c_str(), deltaBudget ) );
+				std::string efficiencyStr = Rocket_QuakeToRML(
+					va( "%s%d%%", Color::ToString( color ).c_str(), efficiencyPct ) );
+				std::string payoutStr = Rocket_QuakeToRML(
+					va( "%s+%d", Color::ToString( color ).c_str(), payoutContribution ) );
 
-				SetInnerRML( Str::Format( "%s EFFICIENCY<br/>%s TEAM INCOME%s%s",
-				                          deltaEfficiencyPctStr, deltaBudgetStr, msg ? "<br/>" : "",
+				SetInnerRML( Str::Format( "%s NET EFFICIENCY<br/>%s PAYOUT/INTERVAL%s%s",
+				                          efficiencyStr, payoutStr, msg ? "<br/>" : "",
 				                          msg ? msg : "" ) );
 
-				lastDeltaEfficiencyPct_ = deltaEfficiencyPct;
-				lastDeltaBudget_ = uncompressed;
+				lastDeltaEfficiencyPct_ = efficiencyPct;
+				lastDeltaBudget_ = payoutContribution;
 			}
 		}
 	}
@@ -2450,7 +2425,6 @@ private:
 	bool shouldBeVisible_;
 	int  lastDeltaEfficiencyPct_;
 	int  lastDeltaBudget_;
-	std::unordered_map<int, std::string> pluralSuffix_;
 };
 
 class BarbsHudElement : public HudElement

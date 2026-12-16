@@ -58,57 +58,42 @@ static Cvar::Range<Cvar::Cvar<int>> g_poisonDuration(
 	0,
 	500);
 
-static int G_MinerTeamPayoutFromEfficiency( float sumEfficiency )
+static int G_EncodeMinerPrediction( team_t team, const glm::vec3& location )
 {
-	if ( sumEfficiency <= 0.0f )
+	MiningComponent::Efficiencies previewEfficiencies =
+		MiningComponent::FindEfficiencies( team, location, nullptr );
+	if ( MINER_CREDITS_PER_INTERVAL <= 0 || previewEfficiencies.actual <= 0.0f )
 	{
 		return 0;
 	}
 
-	return static_cast<int>(
-		std::lround( MINER_CREDITS_PER_INTERVAL * std::pow( sumEfficiency, MINER_MULTIPLIER ) ) );
-}
+	auto payoutForEfficiency = []( float efficiency ) {
+		return efficiency > 0.0f
+			? static_cast<int>( std::max( 1L, std::lround( MINER_CREDITS_PER_INTERVAL * efficiency ) ) )
+			: 0;
+	};
 
-static int G_EncodeMinerPrediction( team_t team, const glm::vec3& location )
-{
-	float currentSumEfficiency = 0.0f;
-	float predictedSumEfficiency = 0.0f;
-
-	MiningComponent::Efficiencies previewEfficiencies =
-		MiningComponent::FindEfficiencies( team, location, nullptr );
-	predictedSumEfficiency += previewEfficiencies.predicted;
-
-	ForEntities<MiningComponent>([&]( Entity& entity, MiningComponent& miningComponent ) {
-		if ( G_Team( entity.oldEnt ) != team || !Entities::IsAlive( entity ) || !miningComponent.Active() )
+	int currentPayout = 0;
+	int predictedPayout = payoutForEfficiency( previewEfficiencies.actual );
+	ForEntities<MiningComponent>( [&]( Entity& entity, MiningComponent& miningComponent ) {
+		if ( !Entities::IsAlive( entity ) || !miningComponent.Active() )
 		{
 			return;
 		}
 
-		float currentEfficiency = miningComponent.Efficiency();
-		currentSumEfficiency += currentEfficiency;
+		float efficiency = miningComponent.Efficiency();
+		currentPayout += payoutForEfficiency( efficiency );
 
-		float interferenceMod = MiningComponent::InterferenceMod(
+		float interferenceWeight = MiningComponent::InterferenceWeight(
 			glm::distance( location, VEC2GLM( entity.oldEnt->s.origin ) ) );
-		predictedSumEfficiency += currentEfficiency * interferenceMod;
+		float efficiencyAfterBuild = efficiency / ( 1.0f + interferenceWeight * efficiency );
+		predictedPayout += payoutForEfficiency( efficiencyAfterBuild );
 	});
 
-	int currentPayout = G_MinerTeamPayoutFromEfficiency( currentSumEfficiency );
-	int predictedPayout = G_MinerTeamPayoutFromEfficiency( predictedSumEfficiency );
-	int payoutDelta = predictedPayout - currentPayout;
-
-	int encodedEfficiency = Math::Clamp(
-		static_cast<int>( std::lround( previewEfficiencies.predicted * 127.0f ) ), -128, 127 );
-
-	int encodedIncome = 0;
-	if ( payoutDelta != 0 )
-	{
-		float compressedIncome = std::sqrt( static_cast<float>( std::abs( payoutDelta ) ) );
-		encodedIncome = payoutDelta < 0 ? -static_cast<int>( std::lround( compressedIncome ) )
-		                                :  static_cast<int>( std::lround( compressedIncome ) );
-		encodedIncome = Math::Clamp( encodedIncome, -128, 127 );
-	}
-
-	return ( ( encodedIncome & 0xff ) << 8 ) | ( encodedEfficiency & 0xff );
+	// Treat all miners as one network for the preview. Friendly and enemy miners
+	// contribute equally to the before/after total.
+	int payoutContribution = std::max( 1, predictedPayout - currentPayout );
+	return Math::Clamp( payoutContribution, 1, 32767 );
 }
 
 /*
