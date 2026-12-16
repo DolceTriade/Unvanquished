@@ -5,19 +5,19 @@
     <link type="text/rcss" href="/ui/shared/flat_loadout.rcss" />
     <style>
       .navcons { font-size: 12dp; }
-      .navcons .loadout { width: 54em; max-width: 94%; }
-      .navcons .loadout { max-height: 92%; overflow-y: auto; }
+      .navcons .loadout-overlay { align-items: stretch; justify-content: flex-end; }
+      .navcons .loadout { width: 30em; max-width: 92%; height: 100%; max-height: 100%; overflow-y: auto; border-radius: 0; }
       .navcons .header { padding: 0.35em 0.7em; }
       .navcons .title { font-size: 1.2em; }
       .navcons .content { display: block; padding: 0.4em 0.7em 0.55em; }
       .navcons .section { margin: 0.25em 0; }
       .navcons .classes { display: flex; flex-wrap: wrap; margin: 0.2em 0 0.35em; }
-      .navcons .class-option { display: block; width: 25%; height: 1.8em; padding: 0.1em 0.25em; box-sizing: border-box; border: 1dp #83fff533; background-color: #10292c; color: #e6edf0; line-height: 1.5em; }
+      .navcons .class-option { display: block; width: 50%; height: 1.8em; padding: 0.1em 0.25em; box-sizing: border-box; border: 1dp #83fff533; background-color: #10292c; color: #e6edf0; line-height: 1.5em; }
       .navcons .class-option:hover { background-color: #164044; }
       .navcons .class-actions { display: flex; flex-wrap: wrap; align-items: center; margin: 0.2em 0; }
       .navcons input.checkbox { float: none; display: inline-block; vertical-align: middle; width: 1.1em; height: 1.1em; margin: 0 0.25em 0 0; }
       .navcons .settings { display: block; margin: 0.25em 0; }
-      .navcons .setting-row { display: inline-block; width: 49%; min-height: 1.9em; padding: 0.1em 0; box-sizing: border-box; border-bottom: 1dp #83fff522; }
+      .navcons .setting-row { display: block; width: 100%; min-height: 1.9em; padding: 0.1em 0; box-sizing: border-box; border-bottom: 1dp #83fff522; }
       .navcons .setting-label { display: inline-block; width: 8em; color: #e6edf0; }
       .navcons input.text,
       .navcons select { float: none; display: inline-block; width: 11em; margin: 0; }
