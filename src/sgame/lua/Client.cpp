@@ -118,6 +118,13 @@ GET_FUNC( stamina, lua_pushinteger( L, c->ent->client->ps.stats[ STAT_STAMINA ] 
 // @tfield array viewangles Read/Write.
 // @within Client
 GET_FUNC( viewangles, Shared::Lua::PushVec3( L, c->ent->client->ps.viewangles ) )
+/// The client's up direction, including while wallwalking. Array of floats starting at index 1.
+// @tfield array normal Read only.
+// @within Client
+GET_FUNC( normal,
+          vec3_t normal;
+          BG_GetClientNormal( &c->ent->client->ps, normal );
+          Shared::Lua::PushVec3( L, normal ) )
 /// Raw pm_flags from playerState_t.
 // @tfield integer pm_flags Read only.
 // @within Client
@@ -578,6 +585,7 @@ luaL_Reg ClientGetters[] = {
 	GETTER( class ),
 	GETTER( stamina ),
 	GETTER( viewangles ),
+	GETTER( normal ),
 	GETTER( pm_flags ),
 	GETTER( score ),
 	GETTER( god ),
