@@ -117,6 +117,7 @@ static void CG_NotifyOverloadUpgradeCompletions( team_t team, const cgTeamEconom
 
 	std::string text;
 	int completionCount = 0;
+	int gainedBP = newState.bpPurchased - oldState.bpPurchased;
 
 	for ( int i = 0; i < MAX_OVERLOAD_PURCHASES; ++i )
 	{
@@ -147,6 +148,17 @@ static void CG_NotifyOverloadUpgradeCompletions( team_t team, const cgTeamEconom
 			text += entry.displayName;
 			completionCount++;
 		}
+	}
+
+	if ( gainedBP > 0 )
+	{
+		if ( completionCount > 0 )
+		{
+			text += ", ";
+		}
+
+		text += Str::Format( "%d BP", gainedBP );
+		completionCount++;
 	}
 
 	if ( completionCount <= 0 )
