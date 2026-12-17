@@ -29,7 +29,7 @@ local function prepare_builder(self, ctx, boss_entity)
             ctx,
             client,
             sgame.level,
-            common.ALIEN_EVOLVE_TARGETS
+            common.ALIEN_TARGETS
         )
     end
 

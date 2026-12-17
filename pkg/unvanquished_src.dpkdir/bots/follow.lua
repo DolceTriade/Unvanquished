@@ -16,7 +16,7 @@ local use_medkit_if_low = common.use_medkit_if_low
 local recently_attacked = common.recently_attacked
 local try_evolve_targets = common.try_evolve_targets
 
-local ALIEN_EVOLVE_TARGETS = common.ALIEN_EVOLVE_TARGETS
+local ALIEN_TARGETS = common.ALIEN_TARGETS
 local TASKS = task_runtime.new_runtime()
 local STATE = behavior_state.new_behavior("follow", { equip_retry_at = {} }, { "equip_retry_at" })
 local SUPPLY = require("bots/resupply.lua").new(STATE.equip_retry_at)
@@ -47,7 +47,7 @@ local function maybe_evolve(self, team, client, enemy_visible, ctx)
         return STATUS_FAILURE
     end
 
-    return try_evolve_targets(self, ctx, client, ALIEN_EVOLVE_TARGETS)
+    return try_evolve_targets(self, ctx, client, ALIEN_TARGETS)
 end
 
 local function maybe_fight(team, client, enemy_engaged, ctx)

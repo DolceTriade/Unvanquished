@@ -78,8 +78,7 @@ local PVE_RADIUS_MAX = 2500
 local PVE_RADIUS_RAMP_MS = 15 * 60 * 1000
 local PVE_STRUCTURE_LOSS_HOLD_MS = 60000
 local PVE_HUMAN_PRESSURE_RADIUS = 500
-local ALIEN_EVOLVE_TARGETS = common.ALIEN_EVOLVE_TARGETS
-local ALIEN_COMBAT_TARGETS = common.ALIEN_COMBAT_TARGETS
+local ALIEN_TARGETS = common.ALIEN_TARGETS
 
 local function enemy_seen_since_spawn(mind)
     return mind.enemyLastSeen and mind.spawnTime and mind.enemyLastSeen >= mind.spawnTime
@@ -712,12 +711,15 @@ local function maybe_retire_builder(team, number, client, builder, wants_build, 
     end
 
     if is_alien(team) then
-        for _, target in ipairs(ALIEN_COMBAT_TARGETS) do
-            if ctx:canEvolveTo(target) then
-                local status = ctx:evolveTo(target)
-                if status ~= STATUS_FAILURE then
-                    return status
+        for _, group in ipairs(ALIEN_TARGETS) do
+            local available = {}
+            for _, target in ipairs(group) do
+                if ctx:canEvolveTo(target) then
+                    available[#available + 1] = target
                 end
+            end
+            if #available > 0 then
+                return ctx:evolveTo(available[random(#available)])
             end
         end
     end
@@ -750,7 +752,7 @@ local function maybe_evolve(self, team, client, builder, health_frac, ctx, level
         return STATUS_FAILURE
     end
 
-    local status = try_evolve_targets(self, ctx, client, level, ALIEN_EVOLVE_TARGETS)
+    local status = try_evolve_targets(self, ctx, client, level, ALIEN_TARGETS)
     return status, true
 end
 

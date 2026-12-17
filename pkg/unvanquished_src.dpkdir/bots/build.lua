@@ -31,8 +31,7 @@ local SUPPLY = require("bots/resupply.lua").new(STATE.equip_retry_at)
 local TASKS = task_runtime.new_runtime()
 
 local BUILDER_ANCHOR_RADIUS = 700
-local ALIEN_EVOLVE_TARGETS = common.ALIEN_EVOLVE_TARGETS
-local ALIEN_COMBAT_TARGETS = common.ALIEN_COMBAT_TARGETS
+local ALIEN_TARGETS = common.ALIEN_TARGETS
 
 local function clear_alien_builder_owner(number)
     local owner = STATE.alien_builder_owner
@@ -316,7 +315,7 @@ local function maybe_evolve(self, team, client, builder, health_frac, level, min
         return STATUS_FAILURE
     end
 
-    return try_evolve_targets(self, ctx, client, level, ALIEN_EVOLVE_TARGETS)
+    return try_evolve_targets(self, ctx, client, level, ALIEN_TARGETS)
 end
 
 local function maybe_fight(team, weapon, enemy, enemy_target, hostile_goal, enemy_visible, ctx)
@@ -422,7 +421,7 @@ local function maybe_retire_builder(team, number, client, builder, wants_build, 
     end
 
     if is_alien(team) then
-        local target = common.best_alien_combat_target(number, client, level, ALIEN_COMBAT_TARGETS)
+        local target = common.best_alien_combat_target(number, client, level, ALIEN_TARGETS)
         if target then
             local status = ctx:evolveTo(target)
             if status ~= STATUS_FAILURE then
@@ -574,7 +573,7 @@ local function alien_support_needed(state)
         return true
     end
 
-    if common.best_alien_evolve_target(state.number, state.client, state.level, ALIEN_EVOLVE_TARGETS) ~= nil then
+    if common.best_alien_evolve_target(state.number, state.client, state.level, ALIEN_TARGETS) ~= nil then
         return true
     end
 

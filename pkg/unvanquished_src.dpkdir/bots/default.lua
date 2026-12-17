@@ -41,8 +41,7 @@ end
 
 local BUILDER_ANCHOR_RADIUS = 700
 local RUSH_RETRY_COOLDOWN_MS = 5000
-local ALIEN_EVOLVE_TARGETS = common.ALIEN_EVOLVE_TARGETS
-local ALIEN_COMBAT_TARGETS = common.ALIEN_COMBAT_TARGETS
+local ALIEN_TARGETS = common.ALIEN_TARGETS
 
 local function entity_is_alive(entity)
     if not entity then
@@ -273,7 +272,7 @@ local function can_evolve_to_class(client, level, class_name)
 end
 
 local function best_alien_combat_target(number, client, level)
-    return common.best_alien_combat_target(number, client, level, ALIEN_COMBAT_TARGETS)
+    return common.best_alien_combat_target(number, client, level, ALIEN_TARGETS)
 end
 
 local function choose_alien_enemy(number, now, enemy_target, enemy_visible, hostile_goal, level, ctx, mind)
@@ -707,7 +706,7 @@ local function maybe_evolve(self, team, client, builder, health_frac, ctx, level
         return STATUS_FAILURE
     end
 
-    return try_evolve_targets(self, ctx, client, level, ALIEN_EVOLVE_TARGETS)
+    return try_evolve_targets(self, ctx, client, level, ALIEN_TARGETS)
 end
 
 maybe_fight = function(team, weapon, enemy, enemy_target, hostile_goal, enemy_visible, ctx)

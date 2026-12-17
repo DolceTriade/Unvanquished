@@ -54,7 +54,7 @@ end
 
 local maybe_extinguish_fire = common.maybe_extinguish_fire
 
-local ALIEN_EVOLVE_TARGETS = common.ALIEN_EVOLVE_TARGETS
+local ALIEN_TARGETS = common.ALIEN_TARGETS
 
 local function maybe_evolve(self, team, client, enemy_visible, level, ctx)
     if not is_alien(team) then
@@ -65,7 +65,7 @@ local function maybe_evolve(self, team, client, enemy_visible, level, ctx)
         return STATUS_FAILURE
     end
 
-    return try_evolve_targets(self, ctx, client, level, ALIEN_EVOLVE_TARGETS)
+    return try_evolve_targets(self, ctx, client, level, ALIEN_TARGETS)
 end
 
 local function maybe_heal_human(client, mind, enemy_visible, ctx)
@@ -286,7 +286,7 @@ local function alien_support_needed(client, mind)
         return true
     end
 
-    return common.best_alien_evolve_target(nil, client, sgame.level, ALIEN_EVOLVE_TARGETS) ~= nil
+    return common.best_alien_evolve_target(nil, client, sgame.level, ALIEN_TARGETS) ~= nil
 end
 
 local function human_should_retire_repair_kit(team, client, mind)

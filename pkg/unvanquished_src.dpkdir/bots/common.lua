@@ -6,25 +6,33 @@ local STATUS_SUCCESS = constants.STATUS_SUCCESS
 local STATUS_RUNNING = constants.STATUS_RUNNING
 local cache = require("bots/cache.lua")
 
-M.ALIEN_EVOLVE_TARGETS = {
-    "levelfly",
-    "level4",
-    "level3upg",
-    "level3",
-    "level2upg",
-    "level2",
-    "level1",
+M.ALIEN_TARGETS = {
+    { "level4", "level3upg" },
+    { "level3", "level2upg" },
+    { "level2", "levelfly" },
+    { "level1" },
+    { "level0" },
 }
 
-M.ALIEN_COMBAT_TARGETS = {
-    "level4",
-    "level3upg",
-    "level3",
-    "level2upg",
-    "level2",
-    "level1",
-    "level0",
-}
+local function target_groups(targets)
+    -- Accept flat lists too, for callers that provide their own targets.
+    if type(targets[1]) == "string" then
+        local groups = {}
+        for _, name in ipairs(targets) do groups[#groups + 1] = { name } end
+        return groups
+    end
+    return targets
+end
+
+local function eligible_targets(self, client, level, group)
+    local eligible = {}
+    for _, class_name in ipairs(group) do
+        if M.can_evolve_to_class(self, client, level, class_name) then
+            eligible[#eligible + 1] = class_name
+        end
+    end
+    return eligible
+end
 
 local function bot_number(self)
     if type(self) == "number" then
@@ -267,9 +275,10 @@ function M.can_evolve_to_class(self, client, level, class_name)
 end
 
 function M.best_alien_evolve_target(self, client, level, targets)
-    for _, class_name in ipairs(targets or M.ALIEN_EVOLVE_TARGETS) do
-        if M.can_evolve_to_class(self, client, level, class_name) then
-            return class_name
+    for _, group in ipairs(target_groups(targets or M.ALIEN_TARGETS)) do
+        local eligible = eligible_targets(self, client, level, group)
+        if #eligible > 0 then
+            return eligible[math.random(#eligible)]
         end
     end
 
@@ -282,34 +291,21 @@ function M.try_evolve_targets(self, ctx, client, level, targets)
         level = nil
     end
 
-    local candidates = targets or M.ALIEN_EVOLVE_TARGETS
+    local candidates = target_groups(targets or M.ALIEN_TARGETS)
     if not M.can_attempt_evolve(client) then
         return STATUS_FAILURE
     end
 
-    local terminal_candidates = {}
-    for _, class_name in ipairs(candidates) do
-        if (class_name == "level3upg" or class_name == "level4")
-            and M.can_evolve_to_class(self, client, level, class_name)
-            and ctx:canEvolveTo(class_name) then
-            table.insert(terminal_candidates, class_name)
-        end
-    end
-
-    if #terminal_candidates > 0 then
-        local status = ctx:evolveTo(terminal_candidates[math.random(#terminal_candidates)])
-        if status == STATUS_SUCCESS then
-            M.buy_overload_upgrades(client, ctx)
-        end
-        return status
-    end
-
-    for _, class_name in ipairs(candidates) do
-        if M.can_evolve_to_class(self, client, level, class_name) and ctx:canEvolveTo(class_name) then
-            local status = ctx:evolveTo(class_name)
-            if status == STATUS_SUCCESS then
-                M.buy_overload_upgrades(client, ctx)
+    for _, group in ipairs(candidates) do
+        local eligible = {}
+        for _, class_name in ipairs(group) do
+            if M.can_evolve_to_class(self, client, level, class_name) and ctx:canEvolveTo(class_name) then
+                eligible[#eligible + 1] = class_name
             end
+        end
+        if #eligible > 0 then
+            local status = ctx:evolveTo(eligible[math.random(#eligible)])
+            if status == STATUS_SUCCESS then M.buy_overload_upgrades(client, ctx) end
             return status
         end
     end
@@ -395,9 +391,10 @@ function M.best_alien_combat_target(self, client, level, targets)
         level = nil
     end
 
-    for _, class_name in ipairs(targets or M.ALIEN_COMBAT_TARGETS) do
-        if M.can_evolve_to_class(self, client, level, class_name) then
-            return class_name
+    for _, group in ipairs(target_groups(targets or M.ALIEN_TARGETS)) do
+        local eligible = eligible_targets(self, client, level, group)
+        if #eligible > 0 then
+            return eligible[math.random(#eligible)]
         end
     end
 

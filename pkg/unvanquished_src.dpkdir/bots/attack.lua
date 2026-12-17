@@ -163,7 +163,7 @@ local function maybe_human_attack(client, weapon_attr, alert_active, enemy_visib
     return ctx:fight()
 end
 
-local ALIEN_EVOLVE_TARGETS = common.ALIEN_EVOLVE_TARGETS
+local ALIEN_TARGETS = common.ALIEN_TARGETS
 
 local function maybe_evolve(self, team, client, enemy_visible, level, ctx)
     if not is_alien(team) then
@@ -174,7 +174,7 @@ local function maybe_evolve(self, team, client, enemy_visible, level, ctx)
         return STATUS_FAILURE
     end
 
-    return try_evolve_targets(self, ctx, client, level, ALIEN_EVOLVE_TARGETS)
+    return try_evolve_targets(self, ctx, client, level, ALIEN_TARGETS)
 end
 
 local function maybe_rush(ctx)
