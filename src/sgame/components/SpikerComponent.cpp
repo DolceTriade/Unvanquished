@@ -141,6 +141,35 @@ void SpikerComponent::SetRaised(bool value, bool animate) {
 		shrinkAt = 0;
 	} else {
 		self->r.contents = CONTENTS_BODY;
+		// Growing into a player can leave their collision box embedded in the
+		// spiker. Lift any overlapping clients onto the newly raised surface.
+		vec3_t fullMins, fullMaxs;
+		BG_BuildableBoundingBox(BA_A_SPIKER, fullMins, fullMaxs);
+		glm::vec3 boxMins = VEC2GLM(fullMins) + VEC2GLM(self->s.origin);
+		glm::vec3 boxMaxs = VEC2GLM(fullMaxs) + VEC2GLM(self->s.origin);
+		trap_LinkEntity(self);
+		int players[MAX_CLIENTS];
+		int playerCount = trap_EntitiesInBox(GLM4READ(boxMins), GLM4READ(boxMaxs), players, MAX_CLIENTS);
+		trap_UnlinkEntity(self);
+		for (int i = 0; i < playerCount; ++i) {
+			gentity_t* player = &g_entities[players[i]];
+			if (!player->client || player->client->pers.connected != CON_CONNECTED ||
+				player->r.absmin[2] >= boxMaxs[2] || player->r.absmax[2] <= boxMins[2]) {
+				continue;
+			}
+			glm::vec3 origin = VEC2GLM(player->client->ps.origin);
+			glm::vec3 destination = origin;
+			destination.z += boxMaxs[2] - player->r.absmin[2] + 1.0f;
+			trace_t trace;
+			trap_Trace(&trace, origin, VEC2GLM(player->r.mins), VEC2GLM(player->r.maxs), destination,
+				player->num(), MASK_PLAYERSOLID, 0);
+			if (!trace.startsolid && trace.fraction == 1.0f) {
+				G_SetOrigin(player, destination);
+				VectorCopy(destination, player->client->ps.origin);
+				trap_LinkEntity(player);
+			}
+		}
+		trap_LinkEntity(self);
 		if (animate) {
 			G_SetBuildableAnim(self, BANIM_POWERUP, true);
 			G_SetIdleBuildableAnim(self, BANIM_IDLE1);
