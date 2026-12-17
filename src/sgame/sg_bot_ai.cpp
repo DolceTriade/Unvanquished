@@ -1867,6 +1867,8 @@ AINodeStatus_t BotActionStayHere( gentity_t *self, AIGenericNode_t *node )
 
 AINodeStatus_t BotActionFollow( gentity_t *self, AIGenericNode_t *node )
 {
+	constexpr int resampleInterval = 3000;
+	constexpr int pathFailureTimeout = 10000;
 	AIActionNode_t *a = ( AIActionNode_t * ) node;
 	float radius = AIUnBoxFloat( a->params[ 0 ] );
 
@@ -1882,20 +1884,32 @@ AINodeStatus_t BotActionFollow( gentity_t *self, AIGenericNode_t *node )
 		return STATUS_FAILURE;
 	}
 
-	if ( node != self->botMind->currentNode )
+	if ( node != self->botMind->currentNode || level.time >= self->botMind->followNextSampleTime )
 	{
 		glm::vec3 point;
 
-		if ( !BotFindRandomPointInRadius( self->s.number, VEC2GLM( g_entities[ userSpecifiedClientNum ].s.origin ), point, radius ) )
+		bool foundPoint = BotFindRandomPointInRadius( self->s.number, VEC2GLM( g_entities[ userSpecifiedClientNum ].s.origin ), point, radius );
+		if ( foundPoint && BotChangeGoalPos( self, point ) )
+		{
+			self->botMind->followNextSampleTime = level.time + resampleInterval;
+			self->botMind->followPathFailureSince = 0;
+		}
+		else if ( node != self->botMind->currentNode )
 		{
 			return STATUS_FAILURE;
+		}
+		else if ( self->botMind->followPathFailureSince
+		          && level.time - self->botMind->followPathFailureSince >= pathFailureTimeout )
+		{
+			return STATUS_FAILURE;
+		}
+		else
+		{
+			if ( !self->botMind->followPathFailureSince ) self->botMind->followPathFailureSince = level.time;
+			self->botMind->followNextSampleTime = level.time + resampleInterval;
 		}
 
-		if ( !BotChangeGoalPos( self, point ) )
-		{
-			return STATUS_FAILURE;
-		}
-		self->botMind->currentNode = node;
+		if ( node != self->botMind->currentNode ) self->botMind->currentNode = node;
 	}
 
 	if ( GoalInRange( self, BotGetGoalRadius( self ) ) )

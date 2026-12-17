@@ -285,6 +285,8 @@ struct botMemory_t
 
 		int myTimer;
 		int buildCooldownUntil;
+		int followNextSampleTime;
+		int followPathFailureSince;
 
 private:
 		botNavCmd_t m_nav;
