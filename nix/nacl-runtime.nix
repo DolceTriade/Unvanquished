@@ -8,12 +8,6 @@ in
     installSnippet = "";
   }
   else let
-    runtimeFiles = [
-      "nacl_loader"
-      "nacl_helper_bootstrap"
-      "irt_core-amd64.nexe"
-    ];
-
     archive = pkgs.fetchurl {
       url = "https://dl.unvanquished.net/deps/linux-amd64-default_11.tar.xz";
       hash = "sha256-lw6ZfM9QohVf5oo1+avyxcWWfLVoakhVuvDMqJI10ow=";
@@ -58,10 +52,8 @@ in
   in {
     supported = true;
     inherit package;
-    installSnippet = lib.concatLines (
-      [
-        "mkdir -p \"$out/bin\""
-      ]
-      ++ map (file: "cp \"${package}/${file}\" \"$out/bin/${file}\"") runtimeFiles
-    );
+    installSnippet = ''
+      install -m755 nacl_loader-* "$out/bin/"
+      install -m644 irt_core-*.nexe "$out/bin/"
+    '';
   }

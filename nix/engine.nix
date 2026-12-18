@@ -73,6 +73,9 @@
         "-DUSE_EXTERNAL_DEPS=OFF"
         "-DUSE_EXTERNAL_DEPS_LIBS=OFF"
         "-DUSE_PRECOMPILED_HEADER=ON"
+      ] ++ lib.optionals naclRuntime.supported [
+        "-DDEPS_DIR=${naclRuntime.package}"
+        "-DHAS_NACL=ON"
       ];
 
       installPhase = ''
