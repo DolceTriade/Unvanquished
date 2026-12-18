@@ -132,8 +132,21 @@ void SpikerComponent::SetRaised(bool value, bool animate) {
 	gentity_t* self = entity.oldEnt;
 	BG_BuildableBoundingBox(BA_A_SPIKER, self->r.mins, self->r.maxs);
 	if (!value) {
-		self->r.maxs[2] = (int)(self->r.maxs[2] * BARRICADE_SHRINKPROP);
-		self->r.contents = 0;
+		// Keep the buildable attached to its support as it shrinks. The side
+		// of the bounds facing the surface is determined by the placement normal.
+		glm::vec3 normal = glm::abs(VEC2GLM(self->s.origin2));
+		int axis = normal.y > normal.x ? 1 : 0;
+		if (normal.z > normal[axis]) {
+			axis = 2;
+		}
+		if (self->s.origin2[axis] < 0.0f) {
+			self->r.mins[axis] = (int)(self->r.mins[axis] * BARRICADE_SHRINKPROP);
+		} else {
+			self->r.maxs[axis] = (int)(self->r.maxs[axis] * BARRICADE_SHRINKPROP);
+		}
+		// CONTENTS_ITEM keeps it targetable for deconstruction/status traces
+		// without blocking player movement or weapon traces while down.
+		self->r.contents = CONTENTS_ITEM;
 		if (animate) {
 			G_SetBuildableAnim(self, BANIM_POWERDOWN, true);
 			G_SetIdleBuildableAnim(self, BANIM_IDLE_UNPOWERED);
@@ -151,15 +164,28 @@ void SpikerComponent::SetRaised(bool value, bool animate) {
 		int players[MAX_CLIENTS];
 		int playerCount = trap_EntitiesInBox(GLM4READ(boxMins), GLM4READ(boxMaxs), players, MAX_CLIENTS);
 		trap_UnlinkEntity(self);
+		glm::vec3 pushDirection = glm::normalize(VEC2GLM(self->s.origin2));
+		glm::vec3 spikerMaxs = VEC2GLM(fullMaxs);
+		glm::vec3 spikerMins = VEC2GLM(fullMins);
+		float spikerEdge = glm::dot(VEC2GLM(self->s.origin), pushDirection);
+		for (int axis = 0; axis < 3; ++axis) {
+			spikerEdge += pushDirection[axis] >= 0.0f ? pushDirection[axis] * spikerMaxs[axis]
+				: pushDirection[axis] * spikerMins[axis];
+		}
 		for (int i = 0; i < playerCount; ++i) {
 			gentity_t* player = &g_entities[players[i]];
 			if (!player->client || player->client->pers.connected != CON_CONNECTED ||
+				player->r.absmin[0] >= boxMaxs[0] || player->r.absmax[0] <= boxMins[0] ||
+				player->r.absmin[1] >= boxMaxs[1] || player->r.absmax[1] <= boxMins[1] ||
 				player->r.absmin[2] >= boxMaxs[2] || player->r.absmax[2] <= boxMins[2]) {
 				continue;
 			}
 			glm::vec3 origin = VEC2GLM(player->client->ps.origin);
-			glm::vec3 destination = origin;
-			destination.z += boxMaxs[2] - player->r.absmin[2] + 1.0f;
+			glm::vec3 playerCenter = origin + 0.5f * (VEC2GLM(player->r.mins) + VEC2GLM(player->r.maxs));
+			glm::vec3 playerHalfSize = 0.5f * (VEC2GLM(player->r.maxs) - VEC2GLM(player->r.mins));
+			float playerRadius = glm::dot(glm::abs(pushDirection), playerHalfSize);
+			float distance = std::max(0.0f, spikerEdge - (glm::dot(playerCenter, pushDirection) - playerRadius) + 1.0f);
+			glm::vec3 destination = origin + distance * pushDirection;
 			trace_t trace;
 			trap_Trace(&trace, origin, VEC2GLM(player->r.mins), VEC2GLM(player->r.maxs), destination,
 				player->num(), MASK_PLAYERSOLID, 0);

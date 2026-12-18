@@ -1642,6 +1642,8 @@ static void CG_BuildableStatusDisplay( centity_t *cent )
 	entityState_t *hit;
 	int           anim;
 	const buildableAttributes_t *attr = BG_Buildable( es->modelindex );
+	bool          shrunkSpiker = es->modelindex == BA_A_SPIKER &&
+	                             es->torsoAnim == BANIM_IDLE_UNPOWERED;
 
 	if ( attr->team == TEAM_ALIENS )
 	{
@@ -1729,6 +1731,14 @@ static void CG_BuildableStatusDisplay( centity_t *cent )
 
 			if ( tr.entityNum == ENTITYNUM_WORLD )
 			{
+				break;
+			}
+
+			// A shrunk spiker is non-solid to clients. If the trace reaches its
+			// status point without hitting anything, it is still visible.
+			if ( tr.entityNum == ENTITYNUM_NONE )
+			{
+				visible = shrunkSpiker;
 				break;
 			}
 
